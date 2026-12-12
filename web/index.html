@@ -1268,19 +1268,40 @@ html.nocur,html.nocur *{cursor:none!important}
 .cv-list-btn .num{font-size:.88em;color:var(--text-2)}
 .cv-list-btn:disabled{opacity:.55}
 .cv-task-pill{min-width:0}
-.cv-tasks-pop{left:12px;width:min(450px,calc(100% - 24px));max-height:min(640px,calc(100% - 24px))}
-.cv-tasks-pop .cv-pop-row{padding:12px;flex:none;gap:14px}
+.cv-tasks-pop{left:12px;width:min(464px,calc(100% - 24px));max-height:min(640px,calc(100% - 24px));background:color-mix(in srgb,var(--bg-2) 93%,transparent);backdrop-filter:blur(24px) saturate(125%)}
+.cv-tasks-pop .cv-pop-h{padding:15px 18px;font-size:14px}
+.cv-tasks-pop .cv-pop-h small{color:var(--text-3);font-size:11px}
+.cv-tasks-pop .cv-pop-list{overscroll-behavior:contain;padding:7px;gap:4px}
+.cv-task-search{margin:10px 12px 0;padding:8px 10px;background:var(--layer-2);color:var(--text-1);border:1px solid var(--line);border-radius:var(--r-lg);font:inherit;font-size:13px}
+.cv-task-search:focus-visible,.cv-tasks-pop .cv-pop-row:focus-visible{outline:2px solid var(--brand);outline-offset:1px}
+.cv-task-empty{padding:20px;text-align:center;color:var(--text-2);font-size:13px}
+.cv-tasks-pop .cv-pop-row[hidden]{display:none}
+.cv-tasks-pop .cv-pop-row{padding:12px;flex:none;gap:16px;--tone:var(--brand)}
+.cv-tasks-pop .cv-pop-row.wait{--tone:var(--orange)}
+.cv-tasks-pop .cv-pop-row.dep{--tone:var(--red);background:color-mix(in srgb,var(--tone) 6%,transparent)}
+.cv-tasks-pop .cv-pop-row.hold{--tone:var(--text-3)}
+.cv-tasks-pop .cv-pop-row[aria-pressed=true]{box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--tone) 32%,transparent);background:color-mix(in srgb,var(--tone) 9%,transparent)}
+.cv-tasks-pop .cv-pop-row:hover{background:color-mix(in srgb,var(--tone) 13%,transparent)}
 .cv-tasks-pop .cv-pop-copy{gap:5px}
+@media(max-height:740px){
+  .cv-tasks-pop .cv-pop-h{padding:10px 16px}
+  .cv-tasks-pop .cv-pop-row{padding:8px 12px}
+  .cv-tasks-pop .cv-pop-copy{gap:3px}
+}
 .cv-tasks-pop .cv-pop-title{font-size:14px;font-weight:600}
 .cv-tasks-pop .cv-pop-meta{font-size:12px;color:var(--text-2)}
 .cv-tasks-pop .cv-pop-meta span{overflow:hidden;text-overflow:ellipsis}
-.cv-tasks-pop .cv-pop-meta span:first-child{flex:none}
+.cv-tasks-pop .cv-pop-meta span:first-child{flex:none;display:inline-flex;align-items:center;gap:6px}
+.cv-tasks-pop .cv-pop-meta span:first-child:before{content:'';width:6px;height:6px;border-radius:50%;background:var(--tone)}
+.cv-tasks-pop .cv-pop-meta span+span{padding-left:8px;border-left:1px solid var(--line-strong);margin-left:2px}
 .cv-list-progress{height:4px;background:var(--layer-3);border-radius:4px;overflow:hidden;margin-top:3px}
-.cv-list-progress i{display:block;height:100%;border-radius:inherit;background:var(--brand)}
-.wait .cv-list-progress i{background:var(--orange)}
+.cv-list-progress i{display:block;height:100%;border-radius:inherit;background:var(--tone)}
+@media(prefers-reduced-motion:no-preference){.cv-list-progress i{transition:width 200ms var(--ease-out)}}
 .cv-list-count{display:grid;text-align:right;color:var(--text-2);gap:4px;font-size:12px}
 .cv-list-count b{font-size:15px;color:var(--text-1)}
-.cv-tasks-pop [aria-pressed=true] .cv-pop-title:before{content:'✓';color:var(--brand);margin-right:7px}
+.cv-tasks-pop [aria-pressed=true] .cv-pop-title:before{content:'✓';color:var(--tone);margin-right:7px}
+@media(max-width:1000px){.scr-main .scr-h{gap:10px;padding:0 12px}.scr-h .scr-esc,.scr-h .scr-clk,.scr-h .scr-brand-pill b{display:none}.scr-h .cv-task-pill{max-width:25vw}}
+@media(max-width:740px){.scr-h .scr-kpis,.scr-h .scr-brand-pill{display:none}.scr-h .cv-task-pill{max-width:none}}
 .cv-archived-pop{right:12px;transform-origin:top right}
 @keyframes cv-pop-in{from{opacity:0;transform:translateY(-4px) scale(.98)}to{opacity:1;transform:none}}
 @media(prefers-reduced-motion:reduce){.cv-pop{animation:none}}
@@ -1490,7 +1511,7 @@ html.nocur .scr-esc{opacity:0}
 .scr-kpi{display:flex;align-items:baseline;gap:.4em;flex:none;font-size:.88em;color:var(--text-3);line-height:1}
 .scr-kpi b{font-size:1.5em;font-weight:600;color:var(--text-1);letter-spacing:-.01em}
 .scr-kpi.zero b{color:var(--text-4)}
-.scr-kpi.dep b{color:var(--orange)}
+.scr-kpi.dep b{color:var(--red)}
 button.scr-kpi.wait{padding:.35em .7em;margin:0 -.7em;border-radius:999px;color:var(--orange);background:color-mix(in srgb,var(--orange) 12%,transparent);transition:background-color var(--t-hover) var(--ease)}
 button.scr-kpi.wait:hover{background:color-mix(in srgb,var(--orange) 22%,transparent)}
 button.scr-kpi.wait b{margin:0;color:var(--orange)}
@@ -4673,6 +4694,8 @@ function cvCloseMore() {
 }
 function cvFocusRoot(id, anim = true) {
   if (!CV.nodes.has(id)) return;
+  CV.detail = null;
+  CV.tasksOpen = false;
   clearTimeout(CV.revealT); CV.revealT = 0; CV.pendingReveal.clear(); CV.needsFocus = false; CV.needsArrange = false;
   CV.autoTarget = ''; CV.followQueued = ''; CV.pendingWait = null; CV.latestWaitSince = -1;
   CV.focusSid = id; CV.focusOwner = ''; CV.overview = false;
@@ -5376,6 +5399,16 @@ function cvJourneyClick(b) {
   schedule();
   return true;
 }
+function cvFilterTasks(input) {
+  const pop = input.closest('.cv-tasks-pop');
+  const query = input.value.trim().toLowerCase();
+  let matches = 0;
+  for (const row of pop.querySelectorAll('.cv-pop-row')) {
+    row.hidden = !row.textContent.toLowerCase().includes(query);
+    if (!row.hidden) matches++;
+  }
+  pop.querySelector('.cv-task-empty').hidden = !!matches;
+}
 function startScreen() {
   const html = document.documentElement;
   html.dataset.scr = '';
@@ -5390,10 +5423,27 @@ function startScreen() {
   // 手动看画布只是暂停跟随，停手后自动接上；只有点开关才会真正关掉。
   const stopFollow = () => { cvPauseFollow(); schedule(); };
   document.addEventListener('scroll', e => { if (e.target.closest?.('.cv-detail, .cv-pop-list')) stopFollow(); }, true);
+  document.addEventListener('input', e => {
+    if (e.target.matches('.cv-task-search')) cvFilterTasks(e.target);
+  });
   const interruptCamera = () => { const world = document.querySelector('.cv-world'); if (CV.anim && world) { const m = new DOMMatrixReadOnly(getComputedStyle(world).transform); CV.view = { x: m.m41 + (CV.sx || 0), y: m.m42 + (CV.sy || 0), z: m.a }; cvApply(false); } };
   const zoomBy = f => { if (!CV.view) return; touch(); stopFollow(); interruptCamera(); const a = cvViewport(); CV.view = cvZoomAt(CV.view, a.x + a.w / 2, a.y + a.h / 2, f); cvApply(true); cvSave(); };
   document.addEventListener('keydown', e => {
+    if (e.isComposing) return;
+    if (CV.tasksOpen && ['ArrowUp','ArrowDown','Enter'].includes(e.key)) {
+      const rows = [...document.querySelectorAll('.cv-tasks-pop .cv-pop-row:not([hidden])')];
+      const index = rows.indexOf(e.target);
+      if (e.key === 'Enter') {
+        if (e.target.closest?.('.cv-task-search')) { e.preventDefault(); rows[0]?.click(); return; }
+      } else if (rows.length) {
+        e.preventDefault();
+        const next = e.key === 'ArrowDown' ? (index+1)%rows.length : index <= 0 ? rows.length-1 : index-1;
+        rows[next].focus();
+        return;
+      }
+    }
     if (e.key === 'Escape') {
+      if (CV.tasksOpen) document.querySelector('.cv-list-btn')?.focus();
       if (CV.tasksOpen || CV.archivedOpen) { CV.tasksOpen = false; CV.archivedOpen = false; schedule(); }
       else if (CV.read) { CV.read = null; schedule(); }
       else if (CV.more) { cvCloseMore(); requestAnimationFrame(() => document.querySelector('[data-cv="more"]')?.focus()); }
@@ -5809,22 +5859,28 @@ function cvVerifyStateMachines(nodes) {
   }
 }
 function cvPopoverTasks(roots, focusedId) {
-  return `<section class="cv-pop cv-tasks-pop" role="dialog" aria-label="${tr('任务')}">
+  const searchable = roots.length >= 6 || !!document.querySelector('.cv-task-search')?.value;
+  return `<section class="cv-pop cv-tasks-pop" role="dialog" aria-label="${tr('任务总览')}">
     <header class="cv-pop-h"><b>${tr('任务总览')}</b><span class="num">${roots.length}</span><small>${tr('快捷键 [ / ] 切换，T 展开列表')}</small></header>
+    ${searchable ? '<input type="search" class="cv-task-search" data-key="task-search" placeholder="搜索任务、阶段或步骤" aria-label="搜索任务、阶段或步骤" autocomplete="off">' : ''}
     <div class="cv-pop-list">${roots.map(s => {
       const p = progress(s), pct = p.total ? Math.round(p.done / p.total * 100) : 0;
       const wait = waitingForUser(s) || s.status === 'blocked';
+      const dormant = isDormant(s);
+      const tone = s.status === 'blocked' ? ' dep' : wait ? ' wait' : s.status === 'paused' || dormant ? ' hold' : '';
+      const status = dormant && !wait ? '久未更新' : STATUS[s.status] || s.status;
       const items = s.items || [];
       const action = items.find(it => it.status === 'doing') || items.find(it => it.status === 'blocked') || items.find(it => it.status === 'todo');
       const curState = s.stateMachine?.states?.find(st => st.id === s.stateMachine.current)?.label || '';
-      const summary = [curState,action?.text !== curState && action?.text].filter(Boolean).join(' · ');
-      return `<button class="cv-pop-row${wait ? ' wait' : ''}" data-key="root-${esc(s.id)}" data-cv="root" data-owner-id="${esc(s.id)}" aria-pressed="${s.id === focusedId}" data-tip="${esc(s.title+'\n'+summary)}">
+      const phase = curState || action?.group;
+      const summary = [phase,action?.text !== phase && action?.text].filter(Boolean).join(' · ');
+      return `<button class="cv-pop-row${tone}" data-key="root-${esc(s.id)}" data-cv="root" data-owner-id="${esc(s.id)}" aria-pressed="${s.id === focusedId}" data-tip="${esc(s.title+'\n'+summary)}">
         <span class="cv-pop-copy"><span class="cv-pop-title">${esc(s.title)}</span>
-          <span class="cv-pop-meta"><span>${esc(STATUS[s.status] || s.status)}</span><span>${esc(summary)}</span></span>
+          <span class="cv-pop-meta"><span>${esc(status)}</span>${summary ? `<span>${esc(summary)}</span>` : ''}</span>
           <span class="cv-list-progress"><i style="width:${pct}%"></i></span></span>
         <span class="cv-list-count num"><b>${p.total ? pct+'%' : '—'}</b>${p.done}/${p.total}</span>
       </button>`;
-    }).join('')}</div>
+    }).join('')}${searchable ? '<div class="cv-task-empty" hidden>没有匹配的任务</div>' : ''}</div>
   </section>`;
 }
 function cvPopoverArchived(archivedRoots) {
@@ -5894,7 +5950,7 @@ function renderScreen() {
     <main class="scr-main">
     <header class="scr-h">
       <span class="scr-brand-pill"><span class="logo">${IC.logo}</span><b>Tick</b></span>
-      <button class="cv-list-btn" data-cv="tasks-toggle" aria-expanded="${!!CV.tasksOpen}" aria-haspopup="dialog" ${roots.length ? '' : 'disabled'} data-tip="切换任务 · T">
+      <button class="cv-list-btn" data-cv="tasks-toggle" aria-expanded="${!!CV.tasksOpen}" aria-haspopup="dialog" ${roots.length ? '' : 'disabled'} aria-keyshortcuts="T">
         <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M2 3h.5M2 8h.5M2 13h.5M6 3h8M6 8h8M6 13h8"/></svg>
         ${tr('任务列表')}<span class="num">${roots.length}</span>
       </button>
@@ -5938,6 +5994,12 @@ function renderScreen() {
     </div></main>
   </div>`);
   settle(entered);
+  if (CV.tasksOpen) {
+    const search = document.querySelector('.cv-task-search');
+    if (search) cvFilterTasks(search);
+    if (!CV.tasksShown) document.querySelector('.cv-tasks-pop [aria-pressed=true]')?.scrollIntoView({block:'nearest'});
+  }
+  CV.tasksShown = CV.tasksOpen;
   if (CV.inJourney) {
     const selected = root.querySelector('.jr-phase[aria-pressed=true]');
     const position = selected && [journey.id,selected.dataset.key,root.querySelector('.jr-step[data-latest]')?.dataset.key,innerWidth,innerHeight].join(':');

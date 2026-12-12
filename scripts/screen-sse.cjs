@@ -164,6 +164,48 @@ async function run() {
     await call('tick_finish',{session_id,summary:'Verified'});
     await page.locator('.sm-node').first().waitFor({state:'detached'});
     console.log('MCP live 100 items, update, append, replace, finish OK');
+    const samples = [
+      ['Tick · 全屏任务状态机','运行时监控','核对任务切换与节点回退',45,54,'running'],
+      ['桌面悬浮窗 · 多屏适配','视觉验收','确认高分屏文字效果',6,8,'waiting'],
+      ['构建服务 · 安装包校验','签名','等待签名服务恢复',4,10,'blocked'],
+      ['工作台 · 历史记录与搜索','索引','同步最近的任务记录',2,9,'running'],
+      ['回归测试 · 长标题与小窗口下不同缩放比例的兼容性检查','窗口布局','复测 125% 缩放',11,12,'running'],
+      ['周报 · 项目进展汇总','整理','核对本周变更',3,6,'paused']
+    ].map(([title,group,text,done,total,status],i)=>({
+      id:'s_list'+i,title,agent:'codex',status,createdAt:Date.now()-10000,updatedAt:Date.now(),
+      items:Array.from({length:total},(_,k)=>({id:'i'+k,group,text:k===done?text:'步骤 '+(k+1),
+        status:k<done?'done':k>done?'todo':status==='running'?'doing':'blocked'}))
+    }));
+    await page.route('**/api/sessions?archived=1&view=screen',r=>r.fulfill({json:samples}),{times:1});
+    await page.reload();
+    await page.locator('.cv-list-btn').filter({hasText:'6'}).click();
+    const search = page.locator('.cv-task-search');
+    await search.waitFor();
+    for (const [width,height,colorScheme] of [[1440,900,'dark'],[840,660,'light']]) {
+      await page.setViewportSize({width,height});
+      await page.emulateMedia({colorScheme});
+      await page.waitForTimeout(400);
+      assert.ok(await page.locator('.scr-h').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+      assert.ok(await page.locator('.cv-tasks-pop').evaluate(el=>el.getBoundingClientRect().bottom<=innerHeight));
+      assert.ok(await page.locator('.cv-tasks-pop .cv-pop-list').evaluate(el=>el.scrollHeight<=el.clientHeight+1));
+      assert.notEqual(await page.locator('.cv-tasks-pop .dep i').evaluate(el=>getComputedStyle(el).backgroundColor),
+        await page.locator('.cv-tasks-pop .wait i').evaluate(el=>getComputedStyle(el).backgroundColor));
+      if (process.env.TICK_SCREEN_SHOT) await page.screenshot({path:process.env.TICK_SCREEN_SHOT+'-'+colorScheme+'.png',
+        clip:{x:0,y:0,width:Math.min(width,840),height:Math.min(height,740)}});
+    }
+    await search.fill('不存在的任务');
+    await page.locator('.cv-task-empty').waitFor();
+    await search.fill('安装包');
+    assert.equal(await page.locator('.cv-tasks-pop .cv-pop-row:visible').count(),1);
+    await search.press('ArrowDown');
+    await page.keyboard.press('Enter');
+    await page.locator('.cv-task-name').filter({hasText:'构建服务'}).waitFor();
+    await page.keyboard.press('t');
+    await search.waitFor();
+    assert.equal(await search.inputValue(),'');
+    await page.keyboard.press('Escape');
+    await page.setViewportSize({width:1440,height:840});
+    await page.reload();
     await post(path + '/archive',{archived:false});
     await current('verify');
     if (process.env.TICK_MONITOR_FIXTURE && process.env.TICK_SCREEN_SHOT) {
