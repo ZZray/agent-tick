@@ -2,6 +2,35 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const TickStateMachine = require('./state-machine.js');
 
+test('derived history adds a return without changing the plan; a later forward step keeps it', () => {
+  const session = { id:'s', status:'running', items:[], stateMachine:{
+    source:'derived', initial:'a', current:'b',
+    states:[{id:'a',kind:'initial'},{id:'b',kind:'active'},{id:'end',kind:'terminal'}],
+    transitions:[{from:'a',to:'b',event:'next'},{from:'b',to:'end',event:'finish'}], history:[],
+  }};
+  const graph = () => TickStateMachine.buildCanvasStateMachines([session]);
+  const base = graph();
+  assert.equal(base.edges.filter(e=>e.observed).length,0);
+  const history = session.stateMachine.history;
+  history.push({from:'end',to:'a',event:'sync',at:1},{from:'a',to:'b',event:'sync',at:2});
+  let back = graph().edges.filter(e=>e.observed);
+  assert.equal(back.length,1);
+  assert.deepEqual([back[0].fromId,back[0].toId,back[0].observed.reason],['s:sm:end','s:sm:a','reopen']);
+  assert.deepEqual(graph().nodes.map(n=>n.col),base.nodes.map(n=>n.col));
+  assert.equal(session.stateMachine.transitions.length,2);
+  history.push({from:'b',to:'a',event:'sync',at:3},{from:'a',to:'b',event:'sync',at:4},
+    {from:'b',to:'a',event:'sync',at:5},{from:'removed',to:'a',event:'sync',at:6});
+  back = graph().edges.filter(e=>e.observed);
+  assert.equal(back.length,1);
+  assert.equal(back[0].kind,'history');
+  assert.equal(back[0].active,false);
+  assert.deepEqual(back[0].observed,{reason:'return',count:2,at:5});
+  session.stateMachine.source='explicit';
+  session.stateMachine.transitions.push({from:'b',to:'a',event:'sync'});
+  assert.equal(graph().edges.filter(e=>e.kind==='history').length,0);
+  assert.equal(graph().edges.find(e=>e.observed).event,'sync');
+});
+
 const overlap = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
 
 test('inspectStateMachine catches structural corruption such as missing initial/current, duplicates and orphan edges', () => {

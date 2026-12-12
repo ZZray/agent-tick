@@ -2,9 +2,10 @@
 
 package main
 
-// Windows 桌面端：托盘图标、原生置顶悬浮窗（NSH，无边框、圆角、跟随内容调高度）、系统通知。
+// Windows 桌面端：托盘图标、原生置顶悬浮窗（WebView2，无边框、圆角、跟随内容调高度）、系统通知。
 
 import (
+	"crypto/rand"
 	"encoding/json"
 	"fmt"
 	"log"
@@ -23,7 +24,8 @@ import (
 	"unsafe"
 
 	"fyne.io/systray"
-
+	webview2 "github.com/jchv/go-webview2"
+	"github.com/jchv/go-webview2/pkg/edge"
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 )
@@ -43,7 +45,6 @@ var (
 	pIsWindowVisible       = user32.NewProc("IsWindowVisible")
 	pGetWindowRect         = user32.NewProc("GetWindowRect")
 	pGetClientRect         = user32.NewProc("GetClientRect")
-	pReleaseCapture        = user32.NewProc("ReleaseCapture")
 	pPostMessage           = user32.NewProc("PostMessageW")
 	pSetForegroundWindow   = user32.NewProc("SetForegroundWindow")
 	pMessageBox            = user32.NewProc("MessageBoxW")
@@ -80,7 +81,6 @@ type monitorInfo struct {
 
 // 悬浮窗的偏好，存在数据目录 desktop.json
 type deskSettings struct {
-	Light            bool
 	X, Y             int32
 	HasPos           bool
 	Pinned           bool
@@ -93,11 +93,11 @@ type deskSettings struct {
 	Panel            panelRect // 完整面板窗口上次的位置和大小
 	Pins             []pinRec  // 钉住的任务浮窗：重启后按这里恢复；关掉浮窗 = 取消钉住，记录删掉
 	NoAutoUpdate     bool      // 关掉自动更新（默认每天检查一次，有新版就在空闲时更新）
-	NoAutoArchive    bool      // 关掉自动归档结束或残留会话组（默认开启，短周期自动归档并支持新进展回调恢复）
+	NoAutoArchive    bool      // 自动归档默认开启，由 Store 统一执行
 	NoTrayFlash      bool      // 仅关闭托盘闪烁，静态进度不受影响
 	NoBadge          bool      // 仅关闭悬浮窗与胶囊未读角标，不影响提醒卡
 	Sound            string    // 通知提示音：""（默认，不响）、内置 ID，或 "file:名字.wav"（数据目录 sounds 里）
-	Theme            string    // 主题色 ID，取 themes 里的一个；"" = 默认柠黄
+	Theme            string    // 主题色 ID，取 themes 里的一个；"" = 默认翠绿
 	Lang             string    // 界面语言："" 跟系统、"zh"、"en"（启动时在 main 里读，见 langPref）
 	Strip            bool      // 贴边收起时缩成贯穿屏幕边缘的长条（每个任务一段颜色，悬停出子步骤卡片）；默认关，用小环标签
 	Marquee          bool      // 屏幕跑马灯通知：提醒同时在屏幕上方以光带滚动显示（默认关）
@@ -105,7 +105,7 @@ type deskSettings struct {
 	Width            float64   // 正常悬浮面板的用户偏好宽度（CSS px）；0 沿用默认 340
 }
 
-// toastLens 提醒卡停留时长的可选值（按倍数计算，存进设置前按这个校验）
+// toastLens 提醒卡停留时长的可选值（页面按倍数算，存进设置前按这个校验）
 var toastLens = []string{"short", "", "long"}
 
 func (f *floatWin) toastLen() string {
@@ -120,6 +120,11 @@ func (f *floatWin) strip() bool {
 	return f.set.Strip
 }
 
+// pageURL 悬浮窗、提醒卡、托盘菜单、面板的页面地址，带上界面语言
+func pageURL(port int, query string) string {
+	return fmt.Sprintf("http://127.0.0.1:%d/?%s&lang=%s", port, query, curLang())
+}
+
 // colorTheme 主题色：进度条、进度环、未读角标、开关、流光和“进行中”点阵都用它。
 // 表示状态的颜色（做完绿、等你橙、出错红）不跟着变
 type colorTheme struct {
@@ -131,7 +136,6 @@ type colorTheme struct {
 }
 
 var themes = []colorTheme{
-	{"lemon", "柠黄", "#F6D454", "#F6D454", "#785900"},
 	{"green", "翠绿", "#4CB782", "#6EE0A6", "#2C9C66"},
 	{"blue", "湖蓝", "#4EA7FC", "#8CC8FF", "#2F7FD6"},
 	{"violet", "紫罗兰", "#8B7CF6", "#B4A9FF", "#6654D9"},
@@ -156,7 +160,7 @@ func (f *floatWin) dnd() bool {
 	return now() < f.set.DndUntil
 }
 
-// setDnd 开关勿扰；开启时持续 1 小时，到点自动关掉并通知窗口和托盘
+// setDnd 开关勿扰；开启时持续 1 小时，到点自动关掉并通知页面和托盘
 func (f *floatWin) setDnd(on bool) error {
 	until := int64(0)
 	if on {
@@ -179,15 +183,67 @@ func (f *floatWin) setDnd(on bool) error {
 	return err
 }
 
-func (f *floatWin) pushHostState() { f.dispatch(func() { f.app.refresh() }) }
+// pushHostState 把宿主侧状态告诉页面：置顶、勿扰、提示音，以及窗口在屏幕哪一半
+// （抽屉往屏幕中间那一侧拉开：窗口变宽时靠右的保持右边缘不动，见 fit）
+func (f *floatWin) pushHostState() {
+	pinned, dnd, sound, strip, tl := f.pinned(), f.dnd(), f.soundState(), f.strip(), f.toastLen()
+	f.mu.Lock()
+	badge := !f.set.NoBadge
+	f.mu.Unlock()
+	th, _ := json.Marshal(f.theme())
+	h, v := f.side()
+	f.dispatch(func() {
+		f.w.Eval(fmt.Sprintf("window.tickHostState && tickHostState({pinned:%t,dnd:%t,notificationBadge:%t,side:%q,vside:%q,glass:%t,strip:%t,toastLen:%q,theme:%s,width:%g,%s})", pinned, dnd, badge, h, v, glassOn, strip, tl, th, f.floatWidth(), sound))
+	})
+}
+
+// watchdog 每 20 秒看两件事：
+//   - 界面线程还活着吗：往窗口线程派一个空任务，15 秒没执行就是卡死了。有守护进程时直接退出，让它重启；
+//   - 页面还活着吗：窗口看得见时页面每 15 秒报一次心跳，90 秒没报（渲染进程崩了、页面白了）就重新加载页面。
+//     窗口藏起来时浏览器会限流计时器，这段时间不算
+func (f *floatWin) watchdog() {
+	f.lastBeat.Store(now())
+	url := pageURL(f.srv.port, "view=float")
+	for range time.Tick(20 * time.Second) {
+		alive := make(chan struct{}, 1)
+		f.dispatch(func() { alive <- struct{}{} })
+		select {
+		case <-alive:
+		case <-time.After(15 * time.Second):
+			log.Printf("界面线程 15 秒没有响应")
+			if isWorker() {
+				os.Exit(exitHung) // 守护进程会重启
+			}
+			continue
+		}
+		if !f.visible() || f.fsHidden.Load() {
+			f.lastBeat.Store(now())
+			continue
+		}
+		if now()-f.lastBeat.Load() > 90_000 {
+			log.Printf("悬浮窗页面 90 秒没有心跳，重新加载")
+			f.lastBeat.Store(now())
+			f.dispatch(func() { f.w.Navigate(url) })
+		}
+	}
+}
+
+// side 窗口中心在所在屏幕的哪一半（左 / 右、上 / 下），和 fit 的锚定规则一致
+func (f *floatWin) side() (string, string) {
+	r, wa := f.windowRect(), f.workArea()
+	h, v := "left", "top"
+	if (r.Left+r.Right)/2 > (wa.Left+wa.Right)/2 {
+		h = "right"
+	}
+	if (r.Top+r.Bottom)/2 > (wa.Top+wa.Bottom)/2 {
+		v = "bottom"
+	}
+	return h, v
+}
 
 type floatWin struct {
-	srv *Server
-	w   interface {
-		Dispatch(func())
-		Terminate()
-	}
-	app       *desktopApp
+	srv       *Server
+	w         webview2.WebView
 	hwnd      uintptr
 	orig      uintptr
 	file      string
@@ -196,18 +252,19 @@ type floatWin struct {
 	cssW      float64 // 当前内容宽高（CSS 像素）
 	cssH      float64
 	widthDrag *floatWidthDrag // 只在悬浮窗 UI 线程读写，见 float_width_windows.go
-	// 临时固定和预留状态下禁止启动新拖宽手势。
-
+	// 环形列表展开期间钉住的屏幕点（鼠标所在处）：页面报尺寸时连同圆心位置一起报，窗口摆到让圆心落在这一点上。
+	// 只在界面线程（页面回调）里读写
+	anchor   point
 	anchorOn bool
-	// 清单展开预留高度与生长方向，只在界面线程读写
-
-	resH  int32
-	resUp bool
-	shown bool
-
-	// 停靠：dock 只在 dockLoop 里读写，别的线程通过 dockReq 投递；tucked 窗口和 fit 也要读，用原子量
+	// 清单展开 / 收起期间预留的 WebView 视口高度（物理像素，0 = 没在预留）和窗口生长方向（见 reserve_windows.go）；只在界面线程读写
+	ctl      *edge.ICoreWebView2Controller
+	resH     int32
+	resUp    bool
+	shown    bool
+	onChange func() // 置顶 / 显示状态变了，托盘菜单跟着改；托盘线程设置，UI 线程调用，用 mu 保护
+	// 停靠：dock 只在 dockLoop 里读写，别的线程通过 dockReq 投递；tucked 页面和 fit 也要读，用原子量
 	hotkey   string // 注册成功的全局快捷键，空表示没注册上
-	onChange func()
+	dataPath string // WebView2 数据目录
 	dock     dockRuntime
 	dockReq  chan func()
 	tucked   atomic.Bool
@@ -218,7 +275,7 @@ type floatWin struct {
 	stripAnchorY     atomic.Int32
 	stripAnchorUntil atomic.Int64 // UnixMilli
 	fsHidden         atomic.Bool  // 因全屏让开了
-
+	lastBeat         atomic.Int64 // 页面上次报心跳的时间（毫秒）
 }
 
 // inDock 把一个操作交给 dockLoop 执行；队列满了就丢，下一轮轮询会自己纠正
@@ -247,29 +304,34 @@ func (f *floatWin) changed() {
 var theFloat *floatWin
 
 func runDesktop(srv *Server, serve func()) {
-
-	pSetDpiAwareness.Call(^uintptr(3)) // per-monitor DPI v2
+	pSetDpiAwareness.Call(^uintptr(3)) // DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = -4
+	initGlass()                        // 要在建第一个 WebView 之前
 	dir := filepath.Dir(srv.store.file)
-	f := &floatWin{srv: srv, file: filepath.Join(dir, "desktop.json"), set: deskSettings{Pinned: true}, cssW: 340, cssH: 160, dockReq: make(chan func(), 16)}
+	f := &floatWin{srv: srv, file: filepath.Join(dir, "desktop.json"), set: deskSettings{Pinned: true}, cssW: 340, cssH: 160, dockReq: make(chan func(), 16),
+		dataPath: filepath.Join(dir, "webview")} // 两个窗口共用一份 WebView2 数据，共享浏览器进程，省内存
 	if b, err := os.ReadFile(f.file); err == nil {
 		_ = json.Unmarshal(b, &f.set)
 	}
-	srv.store.SetArchiveEnabled(!f.set.NoAutoArchive)
 	f.cssW = f.preferredWidth()
 	theFloat = f
+	srv.store.SetArchiveEnabled(!f.set.NoAutoArchive)
+	srv.floatStream = rand.Text()
 	srv.showFloat = func() { srv.keepDesktop(); f.dispatch(f.summon) }
 	srv.showPanel = func(hash string) { openPanel(srv, f, hash) }
 	srv.setScreen = f.setScreen
 	srv.theme = func() any { return f.theme() }
 
-	app, err := startDesktop(f)
-	if err != nil {
-		fatal(err.Error())
-		return
+	f.w = newGlassWebView(webview2.WebViewOptions{
+		DataPath:      f.dataPath,
+		WindowOptions: webview2.WindowOptions{Title: "Tick", Width: uint(math.Round(f.cssW)), Height: 160},
+	})
+	if f.w == nil {
+		fatal(L("没能创建悬浮窗：需要 Microsoft Edge WebView2 运行时。\n服务仍可以用 tick -headless 启动，在浏览器里打开。",
+			"Could not create the window: Tick needs the Microsoft Edge WebView2 runtime.\nYou can still run tick -headless and open it in a browser."))
 	}
-	f.app, f.w, f.hwnd = app, app, app.main.hwnd
+	f.hwnd = uintptr(f.w.Window())
 	f.style()
-	srv.mcp.quit = app.Terminate
+	f.bind()
 	// 全局快捷键 Ctrl+Alt+T（必须在拥有窗口的线程上注册）；被别的程序占了就不用，托盘里会写明
 	if ok, _, err := pRegisterHotKey.Call(f.hwnd, 1, 0x1|0x2|0x4000, 'T'); ok != 0 { // MOD_ALT|MOD_CONTROL|MOD_NOREPEAT
 		f.hotkey = "Ctrl+Alt+T"
@@ -282,30 +344,38 @@ func runDesktop(srv *Server, serve func()) {
 			log.Printf("切换任务的快捷键注册失败（可能被占用）：%v", err)
 		}
 	}
+	srv.mcp.quit = func() { f.dispatch(f.w.Terminate) }
 	setupNotices(srv, f)
-	app.subscribe()
-	f.ready()
-	restoreTasks(f)
 	serve()
 	go runTray(srv, f)
 	go f.dockLoop()
-	app.run()
+	go func() { // 上次钉住的任务浮窗，等页面起来再恢复
+		time.Sleep(2 * time.Second)
+		restoreTasks(f)
+	}()
+	go f.watchdog()
+	f.w.Navigate(pageURL(srv.port, "view=float"))
+	// 页面 1.5 秒内没报就绪也先显示出来，免得看不到窗口
+	time.AfterFunc(1500*time.Millisecond, func() { f.dispatch(func() { f.ready() }) })
+	f.w.Run()
 	f.saveSettings()
 }
 
 func (f *floatWin) dispatch(fn func()) { f.w.Dispatch(fn) }
 
-// style 把 主窗口改成：无边框、不进任务栏、圆角、深色、按偏好置顶
+// style 把 go-webview2 默认的普通窗口改成：无边框、不进任务栏、圆角、深色、按偏好置顶
 func (f *floatWin) style() {
 	h := f.hwnd
 	pShowWindow.Call(h, swHide)
 	pSetWindowLongPtr.Call(h, uintptr(gwlStyleU()), wsPopup|wsClipChildren)
 	ex := uintptr(wsExToolWindow)
-	if f.app.main.nshProc != 0 {
-		ex |= wsExNoRedirection
-	}
 	pSetWindowLongPtr.Call(h, uintptr(gwlExStyleU()), ex)
-	f.app.main.frameSet = false
+	dark, round := int32(1), int32(2)
+	pDwmSetWindowAttribute.Call(h, 20, uintptr(unsafe.Pointer(&dark)), 4)  // 深色非客户区
+	pDwmSetWindowAttribute.Call(h, 33, uintptr(unsafe.Pointer(&round)), 4) // Win11 圆角
+	border := uint32(0x00332F2E)                                           // 1px 边框，COLORREF 是 BGR
+	pDwmSetWindowAttribute.Call(h, 34, uintptr(unsafe.Pointer(&border)), 4)
+	applyGlass(h, true)
 	f.orig, _, _ = pGetWindowLongPtr.Call(h, uintptr(gwlpWndProcU()))
 	pSetWindowLongPtr.Call(h, uintptr(gwlpWndProcU()), syscall.NewCallback(floatProc))
 	f.cssW = f.floatWidth()
@@ -331,21 +401,24 @@ func floatProc(hwnd, msg, wp, lp uintptr) uintptr {
 		f.hide()
 		return 0
 	case wmHotkey:
-		f.srv.keepDesktop() // 全局快捷键：1 = 叫出或收起；2 / 3 = 切到下一个 / 上一个任务
+		f.srv.keepDesktop() // 全局快捷键：1 = 叫出或收起；2 / 3 = 切到下一个 / 上一个任务（页面决定怎么显示）
 		switch wp {
 		case 2, 3:
 			dir := 1
 			if wp == 3 {
 				dir = -1
 			}
-			f.app.main.cycle(dir)
-			f.summon()
+			f.w.Eval(fmt.Sprintf("window.tickCycle && tickCycle(%d)", dir))
 		default:
 			f.toggle()
 		}
 		return 0
 	case wmExitSizeMove:
 		f.rememberPos()
+	case wmSize:
+		if f.onSize() {
+			return 0
+		}
 	}
 	r, _, _ := pCallWindowProc.Call(f.orig, hwnd, msg, wp, lp)
 	return r
@@ -455,6 +528,36 @@ func (f *floatWin) saveSettings() error {
 }
 
 // fit 按内容调窗口大小。窗口在屏幕下半部分时保持底边不动往上长，否则保持顶边
+// setAnchor 把页面坐标 (x, y) 对应的屏幕点钉住，返回这一点到工作区四边的距离（CSS 像素），
+// 页面据此决定任务往哪边散开。x < 0 表示取消
+func (f *floatWin) setAnchor(x, y float64) map[string]float64 {
+	if x < 0 {
+		f.anchorOn = false
+		return nil
+	}
+	r, wa, s := f.windowRect(), f.workArea(), f.scale()
+	f.anchor = point{r.Left + int32(math.Round(x*s)), r.Top + int32(math.Round(y*s))}
+	f.anchorOn = true
+	d := func(v int32) float64 { return math.Round(float64(v) / s) }
+	return map[string]float64{"l": d(f.anchor.X - wa.Left), "r": d(wa.Right - f.anchor.X), "u": d(f.anchor.Y - wa.Top), "d": d(wa.Bottom - f.anchor.Y)}
+}
+
+// fitAt 和 fit 一样按内容调尺寸，但窗口的位置让页面里的 (ax, ay) 落在钉住的屏幕点上（放不下时贴着工作区边）
+func (f *floatWin) fitAt(cssW, cssH, ax, ay float64) {
+	if !f.anchorOn {
+		f.fit(cssW, cssH)
+		return
+	}
+	f.cssW, f.cssH = math.Max(24, math.Min(cssW, 900)), math.Max(24, math.Min(cssH, 900))
+	wa, s := f.workArea(), f.scale()
+	w, h := f.physical(f.cssW, f.cssH)
+	x := f.anchor.X - int32(math.Round(ax*s))
+	y := f.anchor.Y - int32(math.Round(ay*s))
+	x = max(wa.Left, min(x, wa.Right-w))
+	y = max(wa.Top, min(y, wa.Bottom-h))
+	pSetWindowPos.Call(f.hwnd, 0, uintptr(x), uintptr(y), uintptr(w), uintptr(h), swpNoZOrder|swpNoActivate)
+}
+
 func (f *floatWin) fit(cssW, cssH float64) error {
 	// 下限放到 6：长条只有 6px 粗
 	// 上限 720 宽：通知抽屉拉开时是主面板加抽屉的宽度；长条贯穿整条屏幕边缘，上限放到工作区大小
@@ -519,7 +622,39 @@ func (f *floatWin) fit(cssW, cssH float64) error {
 
 type point struct{ X, Y int32 }
 
-var dragging sync.Mutex
+var (
+	dragging sync.Mutex
+	dragEnd  atomic.Bool
+)
+
+// followCursor 按真实光标位置挪窗口，直到页面报告松开（tickDragEnd）。
+// 不用 GetAsyncKeyState 判断松开：前台窗口属于别的进程时它会一直返回 0；
+// 也不用页面坐标：WebView2 在指针捕获期间给的 screenX/Y 不更新
+func (f *floatWin) followCursor() {
+	if !dragging.TryLock() {
+		return
+	}
+	defer dragging.Unlock()
+	isDragging.Store(true)
+	defer isDragging.Store(false)
+	var start, cur point
+	pGetCursorPos.Call(uintptr(unsafe.Pointer(&start)))
+	r := f.windowRect()
+	last := start
+	deadline := time.Now().Add(2 * time.Minute) // 万一没收到松开，别一直跟着光标
+	for !dragEnd.Load() && time.Now().Before(deadline) {
+		pGetCursorPos.Call(uintptr(unsafe.Pointer(&cur)))
+		if cur != last {
+			last = cur
+			x, y := r.Left+cur.X-start.X, r.Top+cur.Y-start.Y
+			pSetWindowPos.Call(f.hwnd, 0, uintptr(x), uintptr(y), 0, 0, swpNoSize|swpNoZOrder|swpNoActivate)
+		}
+		time.Sleep(8 * time.Millisecond)
+	}
+	if last != start {
+		f.inDock(f.afterDrag) // 吸附判断和停靠状态都归 dockLoop 管
+	}
+}
 
 func (f *floatWin) ready() {
 	if f.widthDrag != nil {
@@ -527,7 +662,7 @@ func (f *floatWin) ready() {
 			log.Printf("重新加载时结束拖宽失败：%v", err)
 		}
 	}
-	f.pushHostState()
+	f.pushHostState() // 页面每次加载完都要拿到置顶、勿扰、提示音和所在半边
 	if f.shown {
 		return
 	}
@@ -557,7 +692,7 @@ func (f *floatWin) show(activate bool) {
 		pSetForegroundWindow.Call(f.hwnd)
 	}
 	f.setHidden(false)
-	f.app.main.draw()
+	f.w.Eval("window.tickVisible && tickVisible(true)")
 }
 
 func (f *floatWin) hide() {
@@ -568,7 +703,7 @@ func (f *floatWin) hide() {
 	}
 	pShowWindow.Call(f.hwnd, swHide)
 	f.setHidden(true)
-
+	f.w.Eval("window.tickVisible && tickVisible(false)") // 看不见就停掉动画和每秒计时，省 CPU
 }
 
 func (f *floatWin) setHidden(v bool) {
@@ -582,11 +717,11 @@ func (f *floatWin) setHidden(v bool) {
 	}
 }
 
-// toggle 托盘左键：显示时隐藏；隐藏或收在边上时叫出来
+// toggle 托盘左键：显示时先让页面播收起动画再隐藏；隐藏或收在边上时叫出来
 func (f *floatWin) toggle() {
 	f.dispatch(func() {
 		if f.visible() && !f.tucked.Load() {
-			f.hide()
+			f.w.Eval("window.tickLeave ? tickLeave() : tickHide()")
 		} else {
 			f.summon()
 		}
@@ -596,7 +731,7 @@ func (f *floatWin) toggle() {
 // summon 从托盘叫回：显示、滑出边缘、播一次出现动画，停留几秒再按自动隐藏规则处理
 func (f *floatWin) summon() {
 	f.show(true)
-
+	f.w.Eval("window.tickAppear && tickAppear()")
 	f.inDock(func() { f.peek(false, 3*time.Second) })
 }
 
@@ -606,7 +741,7 @@ func (f *floatWin) setPinned(on bool) {
 	f.mu.Unlock()
 	f.saveSettings()
 	pSetWindowPos.Call(f.hwnd, f.zorder(), 0, 0, 0, 0, swpNoMove|swpNoSize|swpNoActivate)
-	f.pushHostState()
+	f.w.Eval(fmt.Sprintf("window.tickHostState && tickHostState({pinned:%t})", on))
 	f.changed()
 }
 
@@ -614,6 +749,74 @@ func (f *floatWin) pinned() bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.set.Pinned
+}
+
+// 页面里能调的宿主函数（go-webview2 在 UI 线程上回调）
+func (f *floatWin) bind() {
+	must := func(err error) {
+		if err != nil {
+			log.Printf("绑定宿主函数失败：%v", err)
+		}
+	}
+	// 拖动在宿主侧完成：WebView2 的输入窗口属于浏览器进程，HTCAPTION 拖动和页面里的指针坐标都靠不住。
+	// 页面在标题栏按下时通知这里，按住左键期间按真实光标位置挪窗口，松开后记住位置
+	must(f.w.Bind("tickDrag", func() {
+		dragEnd.Store(false) // 在启动跟随前清掉，免得紧接着到的松开被覆盖
+		go f.followCursor()
+	}))
+	must(f.w.Bind("tickDragEnd", func() { dragEnd.Store(true) }))
+	must(f.w.Bind("tickResizeStart", f.resizeStart))
+	must(f.w.Bind("tickResizeStep", f.resizeStep))
+	must(f.w.Bind("tickResizeEnd", f.resizeEnd))
+	// 点标签：马上展开，并且停留一会儿再按自动隐藏规则收回
+	must(f.w.Bind("tickUntuck", func() { f.inDock(func() { f.peek(false, 1500*time.Millisecond) }) }))
+	must(f.w.Bind("tickFit", func(w, h float64) { f.fit(w, h) }))
+	must(f.w.Bind("tickFitAt", func(w, h, ax, ay float64) { f.fitAt(w, h, ax, ay) }))
+	must(f.w.Bind("tickReserve", func(on bool, h float64) { f.reserve(on, h) }))
+	must(f.w.Bind("tickAnchor", func(x, y float64) map[string]float64 { return f.setAnchor(x, y) }))
+	must(f.w.Bind("tickKeepDesktop", f.srv.keepDesktop))
+	must(f.w.Bind("tickReady", func() { f.ready() }))
+	must(f.w.Bind("tickHide", func() { f.hide() }))
+	must(f.w.Bind("tickDnd", func(on bool) bool { f.setDnd(on); return on }))
+	must(f.w.Bind("tickPin", func(on bool) bool { f.setPinned(on); return on }))
+	must(f.w.Bind("tickState", func() map[string]any {
+		width := f.floatWidth()
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		return map[string]any{"floatStream": f.srv.floatStream, "pinned": f.set.Pinned, "compact": f.set.Compact, "dnd": now() < f.set.DndUntil, "hotkey": f.hotkey, "width": width}
+	}))
+	must(f.w.Bind("tickCompact", func(on bool) {
+		if f.widthDrag != nil {
+			if _, err := f.resizeEnd(); err != nil {
+				log.Printf("切换紧凑模式时结束拖宽失败：%v", err)
+			}
+		}
+		f.mu.Lock()
+		f.set.Compact = on
+		f.mu.Unlock()
+		f.saveSettings()
+	}))
+	must(f.w.Bind("tickOpen", func(url string) error { return openExternal(url) }))
+	must(f.w.Bind("tickPanel", func(hash string) { openPanel(f.srv, f, hash) })) // hash 如 "#s_ab12cd"、"#guide"
+	must(f.w.Bind("tickSound", func(id string) { go f.setSound(id) }))           // 换提示音并试听；"" = 不响
+	must(f.w.Bind("tickSoundDir", f.openSoundDir))
+	must(f.w.Bind("tickBeat", func() { f.lastBeat.Store(now()) }))                           // 页面心跳，见 watchdog
+	must(f.w.Bind("tickToast", f.toast))                                                     // 右下角提醒卡（JSON）
+	must(f.w.Bind("tickTheme", func(dark bool) { setDarkFrame(f.hwnd, dark) }))              // 毛玻璃的着色跟页面主题走
+	must(f.w.Bind("tickClear", func(on bool) bool { setClear(f.hwnd, on); return glassOn })) // 环形列表：窗口透明
+	// 长条：鼠标停在某一段上时在旁边弹详情卡（sid、鼠标沿长条的位置、这一段的颜色），离开时收起
+	must(f.w.Bind("tickCard", func(sid string, along float64, color string, holdMs float64) {
+		theCard.show(f, sid, along, color, holdMs)
+	}))
+	must(f.w.Bind("tickCardClose", func() { theCard.hide() }))
+	must(f.w.Bind("tickCardPin", func(on bool) { theCard.pin(on) })) // 右键钉住
+	// 进度条擦洗：鼠标在某个会话的进度条第 index 段上停够了，在悬浮窗一侧弹这一条的细节窗；离开进度条收起
+	must(f.w.Bind("tickItemCard", func(sid, iid string, index int, cy float64) { theCard.showItem(f, sid, iid, index, cy) }))
+	must(f.w.Bind("tickItemCardClose", func() { theCard.closeItem() }))
+	must(f.w.Bind("tickItemCardWarm", func() { go theCard.warm(f) })) // 鼠标刚到进度条上就把窗口建好（隐藏着），500ms 后弹出时不用再等
+	// 任务子窗口：双击某个任务（或行上的「分离」）→ 弹成独立窗口，主列表里暂时不显示；子窗口关掉后回到主窗口
+	must(f.w.Bind("tickDetach", func(sid string, cy float64) { detachTask(f, sid, cy) }))
+	must(f.w.Bind("tickDetachedList", func() []string { return detachedIDs() }))
 }
 
 // openExternal 用系统默认程序打开链接（浏览器、codex:// 等）；拒绝本地文件和脚本协议
@@ -662,7 +865,7 @@ func runTray(srv *Server, f *floatWin) {
 		mAuto := systray.AddMenuItemCheckbox(L("开机启动", "Start with Windows"), "", autostartEnabled())
 		mUpdate := systray.AddMenuItem(L("检查更新（当前 ", "Check for updates (current ")+version+L("）", ")"), "")
 		mAutoUp := systray.AddMenuItemCheckbox(L("自动更新", "Auto-update"), L("每 12 小时检查一次，空闲时重启到新版本", "Checks every 12 hours and restarts into the new version when idle"), !f.set.NoAutoUpdate)
-		mAutoArchive := systray.AddMenuItemCheckbox(L("自动归档结束/残留任务", "Auto-archive ended/inactive groups"), L("整组结束 3 分钟，或父任务结束且整组 15 分钟无活动；等待、受阻和待续保留，新进度自动回调恢复", "After 3 minutes for ended groups, or 15 quiet minutes after the parent ended; waiting, blocked and paused are kept, and new progress recalls automatically"), !f.set.NoAutoArchive)
+		mAutoArchive := systray.AddMenuItemCheckbox(L("自动归档残留任务", "Auto-archive inactive groups"), L("按归档设置收起结束或长期无活动的任务组，保留待续、等待和受阻", "Archive inactive groups according to policy. Keep paused, waiting and blocked tasks."), !f.set.NoAutoArchive)
 		mTrayFlash := systray.AddMenuItemCheckbox(L("托盘闪烁", "Tray flashing"), "", !f.set.NoTrayFlash)
 		mBadge := systray.AddMenuItemCheckbox(L("未读角标", "Unread badges"), "", !f.set.NoBadge)
 		t.up = &updater{f: f, srv: srv, menu: mUpdate}
@@ -703,26 +906,19 @@ func runTray(srv *Server, f *floatWin) {
 		}
 		f.setOnChange(t.refresh)
 		t.refresh()
-		f.dispatch(func() { f.app.tray = t; f.app.refresh() })
 		settings := desktopSettingsHandler(t.settings)
 		srv.settings.Store(&settings)
 		systray.SetOnTapped(func() { // 左键开关悬浮窗；点了就是看过了：通知全部算已读，托盘停闪，未读预览收起
-			srv.keepDesktop()
-			f.dispatch(func() { f.app.closeView("peek") })
+			thePeek.hide()
 			if srv.store.UnreadNotices() > 0 {
 				_, _ = srv.store.ReadNotices(ReadInput{All: true})
 			}
 			f.toggle()
 		})
-		systray.SetOnSecondaryTapped(func() {
-			if t.fallback.Load() {
+		systray.SetOnSecondaryTapped(func() { // 右键：宫格弹窗；建不出来时 open 返回 false，之后改出系统菜单
+			if !theMenu.open(t) {
 				systray.SetOnSecondaryTapped(nil)
-				return
 			}
-			srv.keepDesktop()
-			var at point
-			pGetCursorPos.Call(uintptr(unsafe.Pointer(&at)))
-			f.dispatch(func() { f.app.popup(at) })
 		})
 		go func() {
 			for {
@@ -774,16 +970,21 @@ var trayFlash = make(chan int, 4)
 // trayCounts 进行中 / 等你的会话数，以及它们清单的完成数 / 总条数
 func trayCounts(srv *Server) (running, waiting, done, total int) {
 	for _, s := range srv.store.Sessions(false) {
-		switch s.Status {
-		case "waiting":
+		active := isWaiting(s.Status) || s.Status == "running" || s.Status == "planning"
+		switch {
+		case s.Status == "waiting":
 			waiting++
-		case "running":
+		case active && s.Status != "blocked":
 			running++
-		default:
-			continue
 		}
-		total += len(s.Items)
-		done += tally(s)
+		if active {
+			for _, it := range s.Items {
+				total++
+				if it.Status == "done" || it.Status == "skipped" {
+					done++
+				}
+			}
+		}
 	}
 	return
 }
@@ -806,11 +1007,11 @@ func traySummary(running, waiting, done, total int) string {
 // trayStatus 跟着数据变化更新托盘提示和图标，并负责闪动。
 // 图标上的环是活的：弧长 = 进行中会话的总完成比例（按 1/24 取整，免得每勾一项都重画），有人在等你时变橙
 func trayStatus(srv *Server, f *floatWin) {
-	ch, unsubscribe := srv.store.Subscribe()
-	defer func() { unsubscribe() }()
+	ch, _ := srv.store.Subscribe()
 	// 有没读的通知就一直闪（像微信），读完 / 清空 / 开了勿扰就停；勿扰到点了也要重新判断
 	dndCheck := time.NewTicker(30 * time.Second)
 	defer dndCheck.Stop()
+
 	nag := false
 	cache := map[iconState][]byte{}
 	base := iconState{Progress: 1}
@@ -892,10 +1093,7 @@ func trayStatus(srv *Server, f *floatWin) {
 		select {
 		case _, ok := <-ch:
 			if !ok {
-				unsubscribe()
-				ch, unsubscribe = srv.store.Subscribe()
-				update()
-				continue
+				return
 			}
 			if coalesce == nil {
 				coalesce = time.After(200 * time.Millisecond)
@@ -991,16 +1189,15 @@ func setAutostart(on bool) error {
 
 // ---------- 通知 ----------
 // 不用 Windows 系统通知：提醒卡（右下角）、托盘闪动和提示音见 toast_windows.go。
-// 这里只管“等你 / 受阻”时把收到托盘的悬浮窗叫出来（不抢焦点）。
+// 这里只管“等你 / 受阻”时把收到托盘的悬浮窗叫出来（不抢焦点）；收在边上时由页面把标签变成气泡。
 // 勿扰期间不叫出来，悬浮窗里照常记下
 func setupNotices(srv *Server, f *floatWin) {
 	srv.store.SetOnNotice(func(n *Notice) {
-		if f.dnd() || f.fsHidden.Load() {
+		if f.dnd() || !isWaiting(n.Kind) {
 			return
 		}
 		f.dispatch(func() {
-			f.app.notify(n)
-			if isWaiting(n.Kind) && !f.visible() && !f.fsHidden.Load() {
+			if !f.visible() && !f.fsHidden.Load() {
 				f.show(false)
 			}
 		})

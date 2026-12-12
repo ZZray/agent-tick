@@ -183,6 +183,27 @@ func (e *Chromium) EnvironmentCompleted(res uintptr, env *ICoreWebView2Environme
 	return 0
 }
 
+func (s *ICoreWebViewSettings) ReleaseSettings() {
+	_, _, _ = s.vtbl.Release.Call(uintptr(unsafe.Pointer(s)))
+}
+
+// CloseController runs on the owning window thread after the message pump exits.
+func (e *Chromium) CloseController() {
+	if c := e.controller; c != nil {
+		e.controller = nil
+		_, _, _ = c.vtbl.Close.Call(uintptr(unsafe.Pointer(c)))
+		if v := e.webview; v != nil {
+			e.webview = nil
+			_, _, _ = v.vtbl.Release.Call(uintptr(unsafe.Pointer(v)))
+		}
+		_, _, _ = c.vtbl.Release.Call(uintptr(unsafe.Pointer(c)))
+	}
+	if env := e.environment; env != nil {
+		e.environment = nil
+		_, _, _ = env.vtbl.Release.Call(uintptr(unsafe.Pointer(env)))
+	}
+}
+
 func (e *Chromium) CreateCoreWebView2ControllerCompleted(res uintptr, controller *ICoreWebView2Controller) uintptr {
 	if int64(res) < 0 {
 		log.Fatalf("Creating controller failed with %08x", res)
@@ -194,9 +215,6 @@ func (e *Chromium) CreateCoreWebView2ControllerCompleted(res uintptr, controller
 	_, _, _ = controller.vtbl.GetCoreWebView2.Call(
 		uintptr(unsafe.Pointer(controller)),
 		uintptr(unsafe.Pointer(&e.webview)),
-	)
-	_, _, _ = e.webview.vtbl.AddRef.Call(
-		uintptr(unsafe.Pointer(e.webview)),
 	)
 	_, _, _ = e.webview.vtbl.AddWebMessageReceived.Call(
 		uintptr(unsafe.Pointer(e.webview)),

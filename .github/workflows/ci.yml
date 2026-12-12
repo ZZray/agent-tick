@@ -23,15 +23,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: Build Windows Native Shell without WebView
+      - name: WebView2 host tests
         if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          cargo fmt --manifest-path native/Cargo.toml --check
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          ./scripts/build-native.ps1
-          if (go list -deps . | Select-String -Pattern 'go-webview2') { throw 'WebView dependency' }
-          if (cargo tree --locked --manifest-path native/Cargo.toml | Select-String -Pattern 'webview2-com|nsh-js') { throw 'NSH WebView or JS feature' }
+        run: go test -count=1 github.com/jchv/go-webview2/pkg/edge
       - name: Go vet
         run: go vet ./...
         env:

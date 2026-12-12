@@ -495,7 +495,7 @@ var mcpTools = []map[string]any{
 		}, "title")},
 	{"name": "tick_rename", "description": "更新当前会话标题并保留旧名供搜索。任务目标实质变化时使用，标题保留稳定主题，例如 Tick · 展开与标题优化；普通步骤和追问不改名。不会新建会话或改变清单与状态。",
 		"inputSchema": schema(map[string]any{"session_id": sidProp, "title": map[string]any{"type": "string", "description": "简短标题，保留主题并说明当前目标；最多 200 字"}}, "title")},
-	{"name": "tick_plan", "description": "修改清单（replace 时可同时更新 state_machine）。mode=replace（默认）重发完整清单，文字相同的条目保留状态和耗时；mode=append 只追加。",
+	{"name": "tick_plan", "description": "同一对话的新任务用 mode=append，以不同的 # 阶段名开头生成新节点，相关小步骤放在同组。更新旧步骤用 tick_item。mode=replace（默认）重发完整清单，保留必要历史、移除失效计划，文字相同的条目保留状态和耗时。显式图变更时一并重发 state_machine 和绑定。",
 		"inputSchema": schema(map[string]any{"session_id": sidProp, "items": strArr, "state_machine": stateMachineSchema, "mode": map[string]any{"type": "string", "enum": []string{"replace", "append"}}}, "items")},
 	{"name": "tick_item", "description": "更新清单条目。开始前 status=doing，做完 status=done（note 写结果或证据），决定不做 status=skipped（note 写原因）。可附带 event 同步推进状态机。耗时由 Tick 记录。",
 		"inputSchema": schema(map[string]any{

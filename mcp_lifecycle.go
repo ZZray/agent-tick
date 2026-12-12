@@ -194,6 +194,14 @@ func (srv *Server) autoHandler(next http.Handler) http.Handler {
 			http.Error(w, "Tick 正在退出，请重新连接", http.StatusServiceUnavailable)
 			return
 		}
+		// The automatically created float subscribes before any tool connects.
+		// Counting that one read-only stream would keep its own process alive.
+		if srv.desktop && srv.floatStream != "" && r.Method == http.MethodGet &&
+			r.URL.Path == "/api/stream" && r.URL.Query().Get("float") == srv.floatStream {
+			m.mu.Unlock()
+			next.ServeHTTP(w, r)
+			return
+		}
 		m.requests++
 		if r.Method != http.MethodGet || r.URL.Path == "/api/stream" {
 			m.idleSince = time.Time{}

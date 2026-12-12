@@ -758,6 +758,31 @@ func (st *Store) Sessions(includeArchived bool) []*Session {
 	return out
 }
 
+// The canvas only needs recall rows for archived roots. Keep history and
+// state-machine payloads in the store until the user recalls a task.
+func (st *Store) screenSnapshot() []any {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	out := make([]any, 0, len(st.sessions))
+	for _, s := range st.sessions {
+		if !s.Archived {
+			out = append(out, cloneSession(s))
+		} else if s.ParentID == "" {
+			done := 0
+			for _, it := range s.Items {
+				if it.Status == "done" || it.Status == "skipped" {
+					done++
+				}
+			}
+			out = append(out, map[string]any{
+				"id": s.ID, "title": s.Title, "status": s.Status, "updatedAt": s.UpdatedAt,
+				"archived": true, "items": []any{}, "archiveProgress": map[string]int{"done": done, "total": len(s.Items)},
+			})
+		}
+	}
+	return out
+}
+
 func (st *Store) Session(id string) (*Session, error) {
 	st.mu.Lock()
 	defer st.mu.Unlock()

@@ -7,6 +7,8 @@ package main
 
 import (
 	"embed"
+	"encoding/json"
+	"fmt"
 	"log"
 	"os"
 	"path/filepath"
@@ -127,4 +129,11 @@ func (f *floatWin) playNotice() {
 	if id := f.soundID(); id != "" {
 		play(f.soundBytes(id))
 	}
+}
+
+// soundState 给页面的 JSON 片段：当前选的和可选列表
+func (f *floatWin) soundState() string {
+	b, _ := json.Marshal(f.sounds())
+	id, _ := json.Marshal(f.soundID())
+	return fmt.Sprintf("sound:%s,sounds:%s", id, b)
 }

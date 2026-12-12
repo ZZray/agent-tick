@@ -15,7 +15,7 @@ func TestScreenBrowserSSE(t *testing.T) {
 		t.Skip("set TICK_TEST_CHROME and install test dependencies (see README)")
 	}
 	h := newHarness(t, t.TempDir())
-	task := h.ok("POST", "/api/sessions", map[string]any{"agent": "codex", "title": "SSE graph", "stateMachine": sampleWorkflowSM(), "items": []string{"step"}})
+	task := h.ok("POST", "/api/sessions", map[string]any{"agent": "codex", "title": "优化 Tick 悬浮窗", "stateMachine": sampleWorkflowSM(), "items": []string{"核对窗口布局"}})
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "node", "scripts/screen-sse.cjs", h.base, task["id"].(string))

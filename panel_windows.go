@@ -2,15 +2,22 @@
 
 package main
 
-import (
-	"cmp"
-	"fmt"
-	"slices"
-	"strings"
-	"unsafe"
-)
+// 完整面板：第二个本地窗口（WebView2），无边框、可缩放、进任务栏、记住大小位置。
+// 标题栏由页面自己画（拖动区 + 窗口按钮），系统只保留阴影、圆角和缩放边框。
+// 和悬浮窗用同一套网页，只是换成面板视图。浏览器里打开仍然可用，作为备选。
 
-type panelRect struct{ X, Y, W, H int32 }
+import (
+	"fmt"
+	"log"
+	"runtime"
+	"sync"
+	"sync/atomic"
+	"syscall"
+	"time"
+	"unsafe"
+
+	webview2 "github.com/jchv/go-webview2"
+)
 
 var (
 	pCreateIconFromResourceEx = user32.NewProc("CreateIconFromResourceEx")
@@ -29,6 +36,72 @@ const (
 	sizeMinimized = 1
 )
 
+type panelWin struct {
+	mu      sync.Mutex
+	opening bool // 正在创建窗口
+	w       webview2.WebView
+	hwnd    uintptr
+	orig    uintptr
+	maxed   bool // 上次告诉页面的最大化状态，避免缩放时反复推送
+	dragEnd atomic.Bool
+}
+
+func zoomed(h uintptr) bool { r, _, _ := pIsZoomed.Call(h); return r != 0 }
+
+// tellMax 把最大化状态告诉页面，好切换「最大化 / 还原」按钮
+func (p *panelWin) tellMax(force bool) {
+	m := zoomed(p.hwnd)
+	if m == p.maxed && !force {
+		return
+	}
+	p.maxed = m
+	p.w.Eval(fmt.Sprintf("window.tickWinState && tickWinState({max:%t})", m))
+}
+
+// drag 无边框窗口的拖动：和悬浮窗一样由宿主按真实光标挪窗口。
+// 最大化时按住标题栏拖出去先还原，并让光标停在窗口宽度上相同比例的位置；
+// 松开时光标贴在屏幕顶边就最大化，跟系统标题栏的手感一致
+func (p *panelWin) drag() {
+	h := p.hwnd
+	var start, cur point
+	pGetCursorPos.Call(uintptr(unsafe.Pointer(&start)))
+	var r rect
+	pGetWindowRect.Call(h, uintptr(unsafe.Pointer(&r)))
+	moved := false
+	deadline := time.Now().Add(2 * time.Minute)
+	for !p.dragEnd.Load() && time.Now().Before(deadline) {
+		time.Sleep(8 * time.Millisecond)
+		pGetCursorPos.Call(uintptr(unsafe.Pointer(&cur)))
+		dx, dy := cur.X-start.X, cur.Y-start.Y
+		if !moved {
+			if dx*dx+dy*dy < 16 { // 小于 4px 当作点击，双击最大化不会被拖动打断
+				continue
+			}
+			moved = true
+			if zoomed(h) {
+				frac := float64(start.X-r.Left) / float64(max(r.Right-r.Left, 1))
+				pShowWindow.Call(h, swRestore)
+				pGetWindowRect.Call(h, uintptr(unsafe.Pointer(&r)))
+				w := r.Right - r.Left
+				r.Left = start.X - int32(frac*float64(w))
+				r.Top = start.Y - 18 // 光标落在标题栏中间
+			}
+		}
+		pSetWindowPos.Call(h, 0, uintptr(r.Left+dx), uintptr(r.Top+dy), 0, 0, swpNoSize|swpNoZOrder|swpNoActivate)
+	}
+	if !moved {
+		return
+	}
+	mon, _, _ := pMonitorFromWindow.Call(h, 2)
+	mi := monitorInfo{Size: uint32(unsafe.Sizeof(monitorInfo{}))}
+	pGetMonitorInfo.Call(mon, uintptr(unsafe.Pointer(&mi)))
+	if cur.Y <= mi.Monitor.Top+1 {
+		pShowWindow.Call(h, swMaximize)
+	}
+}
+
+var thePanel = &panelWin{}
+
 // hicon 用内存里的 PNG 做窗口图标（Vista 起 CreateIconFromResourceEx 直接认 PNG）
 func hicon(size int) uintptr {
 	b := iconPNG(size, appIcon)
@@ -36,510 +109,134 @@ func hicon(size int) uintptr {
 	return h
 }
 
+// openPanel 打开完整面板；已经开着就拿到前面来。
+// 每个 WebView2 窗口在自己的线程上跑自己的消息循环
 func openPanel(srv *Server, f *floatWin, hash string) {
 	srv.keepDesktop()
-	f.dispatch(func() {
-		a := f.app
-		f.mu.Lock()
-		saved := f.set.Panel
-		f.mu.Unlock()
-		wa := f.workArea()
-		w, h := f.physical(900, 690)
-		w, h = min(w, wa.Right-wa.Left), min(h, wa.Bottom-wa.Top)
-		x, y := wa.Left+(wa.Right-wa.Left-w)/2, wa.Top+(wa.Bottom-wa.Top-h)/2
-		if saved.W >= 320 && saved.H >= 260 {
-			area := monitorWork(point{saved.X, saved.Y})
-			if saved.X+saved.W > area.Left && saved.X < area.Right && saved.Y >= area.Top && saved.Y < area.Bottom-80 {
-				x, y, w, h = saved.X, saved.Y, saved.W, saved.H
+	p := thePanel
+	p.mu.Lock()
+	if p.opening { // 窗口还在创建（要一两秒），这期间再点不要开第二个
+		p.mu.Unlock()
+		return
+	}
+	if p.w != nil {
+		w, hwnd := p.w, p.hwnd
+		p.mu.Unlock()
+		w.Dispatch(func() {
+			if r, _, _ := pIsIconic.Call(hwnd); r != 0 {
+				pShowWindow.Call(hwnd, 9) // SW_RESTORE
 			}
+			pSetForegroundWindow.Call(hwnd)
+			if hash != "" {
+				// 直接调页面的跳转函数：hash 和上次相同时改 location.hash 不会触发跳转
+				w.Eval(fmt.Sprintf("window.tickGo ? tickGo(%q) : (location.hash = %q)", hash, hash))
+			}
+		})
+		return
+	}
+	p.opening = true
+	p.mu.Unlock()
+	go func() {
+		runtime.LockOSThread()
+		f.mu.Lock()
+		pr := f.set.Panel
+		f.mu.Unlock()
+		width, height := uint(1180), uint(760)
+		if pr.W > 0 && pr.H > 0 {
+			width, height = uint(pr.W), uint(pr.H)
 		}
-		v := a.open("panel", "Tick", rect{x, y, x + w, y + h}, 0x00cf0000, 0)
-		if v == nil {
+		w := webview2.NewWithOptions(webview2.WebViewOptions{
+			DataPath:      f.dataPath,
+			AutoFocus:     true,
+			WindowOptions: webview2.WindowOptions{Title: "Tick · 面板", Width: width, Height: height, Center: pr.W == 0},
+		})
+		if w == nil {
+			log.Printf("面板窗口创建失败，改用浏览器打开")
+			p.mu.Lock()
+			p.opening = false
+			p.mu.Unlock()
+			_ = openExternal(fmt.Sprintf("http://127.0.0.1:%d/%s", srv.port, hash))
 			return
 		}
-		v.finishEdit(false)
-		hash = strings.TrimPrefix(hash, "#")
-		v.sid, v.popup, v.node, v.query, v.scroll = "", "", "", "", 0
-		if strings.HasPrefix(hash, "s_") {
-			v.sid, v.node, _ = strings.Cut(hash, "/")
-			if v.node != "" {
-				v.popup = "item"
-			}
-		} else if hash == "notices" || hash == "archive" {
-			v.popup = hash
+		hwnd := uintptr(w.Window())
+		dark := int32(1)
+		pDwmSetWindowAttribute.Call(hwnd, 20, uintptr(unsafe.Pointer(&dark)), 4) // 深色窗口边框
+		pSendMessage.Call(hwnd, wmSetIcon, 0, hicon(16))
+		pSendMessage.Call(hwnd, wmSetIcon, 1, hicon(32))
+		if pr.W > 0 {
+			pSetWindowPos.Call(hwnd, 0, uintptr(pr.X), uintptr(pr.Y), uintptr(pr.W), uintptr(pr.H), swpNoZOrder)
 		}
-		v.show(true)
-	})
-}
-
-func (v *nativeView) rememberBounds() {
-	f := v.app.f
-	if v.id != "panel" && !strings.HasPrefix(v.id, "task:") {
-		return
-	}
-	if minimized, _, _ := pIsIconic.Call(v.hwnd); minimized != 0 {
-		return
-	}
-	if maximized, _, _ := pIsZoomed.Call(v.hwnd); maximized != 0 {
-		return
-	}
-	var r rect
-	pGetWindowRect.Call(v.hwnd, uintptr(unsafe.Pointer(&r)))
-	if v.id == "panel" {
-		f.mu.Lock()
-		f.set.Panel = panelRect{r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top}
-		f.mu.Unlock()
-		v.check(f.saveSettings())
-	} else {
-		f.pinSet(pinRec{SID: v.sid, X: r.Left, Y: r.Top, Has: true})
-	}
-}
-
-func (c *nativeView) switchPage(page, id string) {
-	c.sid = id
-	c.popup = page
-	c.node = ""
-	c.scroll = 0
-	c.query = ""
-	c.errText = ""
-}
-func (c *scene) fullPanel() {
-	a, f := c.app, c.app.f
-	if c.sid != "" {
-		s := a.session(c.sid)
-		if s == nil {
-			s, _ = f.srv.store.Session(c.sid)
-		}
-		if s == nil {
-			c.switchPage("", "")
-		} else {
-			c.button(box{16, 14, 76, 32}, "back", L("‹ 全部", "‹ Back"), false, func() { c.switchPage("", "") })
-			available := c.w - 234
-			if !s.Archived && c.w >= 500 {
-				available -= 166
-				c.button(box{c.w - 276, 14, 76, 32}, "rename", L("改标题", "Rename"), false, func() {
-					c.editField(L("任务标题", "Task title"), s.Title, func(text string) error {
-						_, err := f.srv.store.Patch(s.ID, PatchInput{Title: &text})
-						return err
-					})
-				})
-				c.button(box{c.w - 194, 14, 76, 32}, "add", L("加一步", "Add"), false, func() {
-					c.editField(L("添加步骤", "Add step"), "", func(text string) error {
-						_, err := f.srv.store.AppendItems(s.ID, nil, &text, true)
-						return err
-					})
-				})
-			}
-			c.label(104, 30, available, 18, c.ink, s.Title, true)
-			c.button(box{c.w - 110, 14, 94, 32}, "archive", map[bool]string{true: L("召回", "Recall"), false: L("归档", "Archive")}[s.Archived], false, func() {
-				_, err := f.srv.store.ArchiveTree(s.ID, !s.Archived)
-				if err != nil {
-					c.check(err)
-					return
-				}
-				c.switchPage("", "")
-				a.reload()
-			})
-			status, tone := c.status(s.Status)
-			c.label(20, 72, 90, 14, tone, status, true)
-			meta := s.ID
-			if s.Agent != "" {
-				meta = s.Agent + "   ·   " + meta
-			}
-			if s.Workspace != "" {
-				meta += "   ·   " + s.Workspace
-			}
-			room := c.w - 132
-			if s.Link != "" {
-				room -= 104
-			}
-			c.label(112, 72, room, 13, c.dim, meta, false)
-			if s.Link != "" {
-				c.button(box{c.w - 110, 56, 94, 30}, "link", L("回到工具", "Open link"), false, func() { c.check(openExternal(s.Link)) })
-			}
-			message := currentText(s)
-			if c.popup == "item" {
-				message = fmt.Sprintf(L("清单进度   %d / %d", "Checklist   %d / %d"), tally(s), len(s.Items))
-			}
-			c.label(20, 106, c.w-40, 14, c.ink, message, false)
-			c.progress(box{20, 130, c.w - 40, 4}, s)
-			if c.popup == "item" {
-				for index, it := range s.Items {
-					if it.ID == c.node {
-						c.itemDetail(s, it, index+1)
-						return
+		w.SetSize(720, 460, webview2.HintMin)
+		// 关窗时记住大小和位置（最小化状态下不记）
+		p.mu.Lock()
+		p.w, p.hwnd, p.opening = w, hwnd, false
+		p.mu.Unlock()
+		p.orig, _, _ = pGetWindowLongPtr.Call(hwnd, uintptr(gwlpWndProcU()))
+		pSetWindowLongPtr.Call(hwnd, uintptr(gwlpWndProcU()), syscall.NewCallback(func(h, msg, wp, lp uintptr) uintptr {
+			switch msg {
+			case wmNCCalcSize:
+				// 无边框：让系统照常算出左右下的缩放边框，只把顶部标题栏拿掉。
+				// 保留 WS_THICKFRAME，所以仍有系统阴影、圆角、Aero 贴靠和边缘缩放
+				if wp != 0 {
+					rc := *(**rect)(unsafe.Pointer(&lp)) // NCCALCSIZE_PARAMS 的第一个成员就是 rgrc[0]
+					top, left := rc.Top, rc.Left
+					r, _, _ := pCallWindowProc.Call(p.orig, h, msg, wp, lp)
+					rc.Top = top
+					if zoomed(h) { // 最大化时窗口会超出屏幕一圈边框宽度，顶部要让回来
+						rc.Top += rc.Left - left
 					}
+					return r
 				}
-				c.popup = ""
-			}
-			c.items(s.Items, 150, 16, c.w-32, s)
-			return
-		}
-	}
-	x := 12.
-	if c.w >= 565 {
-		c.brand(20, 32)
-		x = (c.w - 252) / 2
-	}
-	w := min(84., max(44., (c.w-x-96)/3))
-	c.frost(box{x - 4, 12, w*3 + 8, 40}, 20)
-	for _, tab := range []struct{ id, label string }{{"", L("任务", "Tasks")}, {"notices", L("消息", "Inbox")}, {"archive", L("归档", "Archive")}} {
-		label := tab.label
-		if tab.id == "notices" && a.unread > 0 && w >= 76 {
-			label += fmt.Sprintf(" %d", a.unread)
-		}
-		c.tab(box{x, 16, w, 32}, "tab-"+tab.id, label, c.popup == tab.id, func() { c.switchPage(tab.id, "") })
-		x += w
-	}
-	for i, name := range []string{"screen", "settings"} {
-		b := box{c.w - 90 + float64(i)*40, 14, 36, 36}
-		if b.x < x+4 {
-			continue
-		}
-		c.frost(b, 18)
-		if name == "screen" {
-			c.control(b, name, name, screenOn(), func() { f.setScreen(!screenOn()) })
-		} else {
-			c.control(b, name, name, false, func() {
-				var r rect
-				pGetWindowRect.Call(c.hwnd, uintptr(unsafe.Pointer(&r)))
-				a.popup(point{r.Right, r.Top + int32(58*c.scale)})
-			})
-		}
-	}
-	if c.popup == "notices" {
-		c.label(20, 79, c.w-180, 20, c.ink, L("消息", "Inbox"), true)
-		c.button(box{c.w - 142, 65, 124, 30}, "read", L("全部已读", "Read all"), false, func() { _, err := f.srv.store.ReadNotices(ReadInput{All: true}); c.check(err) })
-		first, end := c.rows(len(a.notices), 104, 76)
-		for i := first; i < end; i++ {
-			n := a.notices[i]
-			y := 104 + 76*float64(i-first)
-			color := c.ink
-			if !n.Read {
-				color = c.accent
-			}
-			bg := c.panel
-			if c.hot == n.ID {
-				bg = c.raised
-			}
-			if bg == c.panel {
-				c.frost(box{16, y, c.w - 32, 70}, 16)
-			} else {
-				c.fill(box{16, y, c.w - 32, 70}, 16, bg)
-			}
-			if !n.Read {
-				c.fill(box{22, y + 17, 6, 6}, 3, c.accent)
-			}
-			c.label(32, y+20, c.w-64, 14, color, n.Title+"  ·  "+age(n.At), true)
-			c.label(32, y+47, c.w-64, 13, c.dim, n.Text, false)
-			c.bind(box{16, y, c.w - 32, 70}, n.ID, func() {
-				_, err := f.srv.store.ReadNotices(ReadInput{IDs: []string{n.ID}})
-				c.check(err)
-				if n.SessionID != "" {
-					c.switchPage("", n.SessionID)
+			case wmSize:
+				if wp != sizeMinimized {
+					p.tellMax(false)
 				}
-			})
-		}
-		if len(a.notices) == 0 {
-			c.label(20, 138, c.w-40, 14, c.dim, L("暂无消息", "No notifications"), false)
-		}
-		return
-	}
-	list := a.sessions
-	if c.popup == "archive" {
-		list = a.archived()
-	}
-
-	if c.query != "" && c.popup == "" {
-		list = nil
-		q := strings.ToLower(c.query)
-		for _, s := range a.sessions {
-			if strings.Contains(strings.ToLower(s.Title+" "+s.Agent+" "+s.Workspace+" "+strings.Join(s.TitleHistory, " ")), q) {
-				list = append(list, s)
-			}
-		}
-	}
-	wide := c.w >= 735 && c.h >= 440 && c.popup == "" && len(list) > 0
-	title := L("任务概览", "Tasks")
-	if c.popup == "archive" {
-		title = L("任务归档", "Archive")
-	}
-	top := 66.
-	if c.h >= 385 {
-		top = 134
-		c.label(20, 95, c.w-40, 29, c.ink, title, false)
-		if c.popup == "" && c.w >= 555 {
-			running, waiting := 0, 0
-			for _, s := range list {
-				switch s.Status {
-				case "running":
-					running++
-				case "waiting":
-					waiting++
+			case wmClose:
+				// 关窗时记住大小和位置（最小化、最大化状态下不记，保留上次的正常尺寸）
+				if r, _, _ := pIsIconic.Call(h); r == 0 && !zoomed(h) {
+					var rc rect
+					pGetWindowRect.Call(h, uintptr(unsafe.Pointer(&rc)))
+					f.mu.Lock()
+					f.set.Panel = panelRect{rc.Left, rc.Top, rc.Right - rc.Left, rc.Bottom - rc.Top}
+					f.mu.Unlock()
+					f.saveSettings()
 				}
 			}
-			for i, m := range []struct {
-				name string
-				n    int
-			}{{L("全部", "Total"), len(list)}, {L("进行中", "Running"), running}, {L("等你", "Waiting"), waiting}} {
-				left := c.w - 310 + float64(i)*100
-				if i > 0 {
-					c.fill(box{left - 12, 81, 1, 36}, 0, c.rule)
+			r, _, _ := pCallWindowProc.Call(p.orig, h, msg, wp, lp)
+			return r
+		}))
+		// 换了 NCCALCSIZE 的处理，让系统立刻按新规则重算一次框架
+		pSetWindowPos.Call(hwnd, 0, 0, 0, 0, 0, swpNoSize|swpNoMove|swpNoZOrder|swpNoActivate|swpFrameChanged)
+		_ = w.Bind("tickOpen", func(url string) error { return openExternal(url) })
+		_ = w.Bind("tickFloat", func() { f.dispatch(f.summon) })
+		// 页面自己画的标题栏：拖动、最小化、最大化 / 还原、关闭。绑定函数在窗口线程上调用
+		_ = w.Bind("tickWin", func(act string) {
+			switch act {
+			case "drag":
+				p.dragEnd.Store(false)
+				go p.drag()
+			case "dragEnd":
+				p.dragEnd.Store(true)
+			case "min":
+				pShowWindow.Call(hwnd, swMinimize)
+			case "max":
+				if zoomed(hwnd) {
+					pShowWindow.Call(hwnd, swRestore)
+				} else {
+					pShowWindow.Call(hwnd, swMaximize)
 				}
-				c.label(left, 87, 94, 29, c.ink, fmt.Sprintf("%02d", m.n), false)
-				c.label(left, 113, 90, 12, c.dim, m.name, false)
+			case "close":
+				pPostMessage.Call(hwnd, wmClose, 0, 0)
+			case "state":
+				p.tellMax(true)
 			}
-		}
-	}
-	width := c.w - 36
-	var focus *Session
-	if wide {
-		aside := min(356., c.w*.365)
-		width -= aside + 14
-		focus = list[0]
-		for _, s := range list {
-			if s.Status == "waiting" {
-				focus = s
-				break
-			}
-			if s.Status == "running" && focus.Status != "running" {
-				focus = s
-			}
-		}
-		c.checklist(focus, box{c.w - aside - 18, top, aside, c.h - top - 18})
-	}
-	if c.popup == "" {
-		c.frost(box{18, top, width, 40}, 20)
-		c.symbol("search", 40, top+20, c.dim)
-		text := L("键入搜索任务、工具或路径", "Type to search tasks, tools or paths")
-		if c.query != "" {
-			text = c.query + "▏"
-			c.control(box{width - 20, top + 3, 34, 34}, "clear", "close", false, func() { c.query = ""; c.scroll = 0 })
-		}
-		c.label(59, top+20, width-90, 13, c.dim, text, false)
-	} else {
-		c.label(22, top+20, width-8, 14, c.dim, L("打开任务可召回清单和历史", "Open a task to recall its checklist and history"), false)
-	}
-	top += 52
-	if len(list) == 0 {
-		msg := L("工具登记后，任务会显示在这里", "Tasks appear when an agent checks in")
-		if c.query != "" {
-			msg = L("没有匹配的任务", "No matching tasks")
-		} else if c.popup == "archive" {
-			msg = L("还没有归档任务", "No archived tasks")
-		}
-		c.center(box{18, (top+c.h)/2 - 22, width, 40}, 15, c.dim, msg, false)
-	}
-	step := 90.
-	if c.h < 400 {
-		step = 76
-	}
-	first, end := c.rowsIn(len(list), box{18, top, width + 10, c.h - top - 8}, step)
-	for i := first; i < end; i++ {
-		s := list[i]
-		y := top + step*float64(i-first)
-		c.row(s, box{18, y, width, step - 8}, func() { c.switchPage("", s.ID) })
-	}
+		})
+		w.Navigate(pageURL(srv.port, "host=panel") + hash)
+		w.Run()
+		p.mu.Lock()
+		p.w, p.hwnd = nil, 0
+		p.mu.Unlock()
+	}()
 }
 
-// The preview shares the list's data. Open the actual task for edits and
-// history. Prefer tasks waiting on the user, then the latest running task.
-func (c *scene) checklist(s *Session, b box) {
-	x, y := b.x+20, b.y
-	bg, _ := c.inkPair()
-	c.layer(b, 26, bg, .975, 0)
-	c.bind(b, "preview"+s.ID, func() { c.switchPage("", s.ID) })
-	p := night
-	tone := c.signal
-	if c.bg == night.bg {
-		p = day
-		tone = blendInk(c.signal, 0, 56)
-	}
-	title := L("当前清单", "Checklist")
-	if isEnded(s.Status) {
-		title = L("最近结束", "Recently closed")
-	}
-	if s.Status == "waiting" {
-		tone = p.amber
-		title = L("等你处理", "Needs you")
-	}
-	c.label(x, y+28, b.w-76, 14, tone, title, true)
-	c.symbol("jump", b.x+b.w-28, y+28, p.ink)
-	c.label(x, y+65, b.w-40, 18, p.ink, s.Title, true)
-	n, done := len(s.Items), tally(s)
-	if s.Status == "waiting" && s.StatusNote != "" {
-		for _, line := range wrap(s.StatusNote, (b.w-44)/13) {
-			if y+300 >= b.y+b.h {
-				break
-			}
-			c.label(x, y+94, b.w-40, 13, p.dim, line, false)
-			y += 21
-			if y-b.y >= 42 {
-				break
-			}
-		}
-	}
-	top := y + 91
-	if n > 0 {
-		cx := x + 34
-		frac := float64(done) / float64(n)
-		c.ring(cx, y+127, 31, frac, p.rule, tone)
-		c.center(box{cx - 30, y + 107, 60, 40}, 15, p.ink, fmt.Sprintf("%.0f%%", frac*100), true)
-		c.label(x+88, y+113, b.w-126, 22, p.ink, fmt.Sprintf("%d / %d", done, n), false)
-		c.label(x+88, y+141, b.w-126, 13, p.dim, L("清单进度", "Checklist progress"), false)
-		top = y + 181
-	}
-	c.fill(box{x, top, b.w - 40, 1}, 0, p.rule)
-	if n == 0 {
-		c.label(x, top+30, b.w-40, 14, p.dim, currentText(s), false)
-		return
-	}
-	visible := min(n, max(1, int((b.h-(y-b.y)-197)/46)))
-	first := 0
-	for i, it := range s.Items {
-		if it.Status == "doing" || it.Status == "blocked" {
-			first = min(max(0, i-min(1, visible-1)), n-visible)
-			break
-		}
-	}
-	for i := first; i < first+visible; i++ {
-		it := s.Items[i]
-		cy := top + 27 + float64(i-first)*46
-		key := "preview-item/" + s.ID + "/" + it.ID
-		row := box{x - 10, cy - 20, b.w - 20, 40}
-		fill := bg
-		if it.Status == "doing" || c.hot == key {
-			fill = blendInk(bg, p.ink, 9)
-			c.fill(row, 12, fill)
-		}
-		ink, fg := p.dim, p.muted
-		switch it.Status {
-		case "doing":
-			ink, fg = p.ink, tone
-		case "done":
-			fg = p.green
-		case "blocked":
-			fg = p.red
-			ink = p.ink
-		}
-		c.mark(it.Status, x+10, cy, 8, fg, fill)
-		c.label(x+32, cy, b.w-82, 14, ink, it.Text, it.Status == "doing")
-		c.bind(row, key, func() { c.switchPage("item", s.ID); c.node = it.ID })
-	}
-}
-
-// The archive is read only when requested. Drop event and result history
-// from the navigation list. Details are loaded by stable session ID.
-func (a *desktopApp) archived() []*Session {
-	if a.archive != nil {
-		return a.archive
-	}
-	a.archive = []*Session{}
-	st := a.f.srv.store
-	st.mu.Lock()
-	for _, s := range st.sessions {
-		if !s.Archived {
-			continue
-		}
-		a.archive = append(a.archive, &Session{ID: s.ID, Title: s.Title, Agent: s.Agent, Status: s.Status, StatusNote: s.StatusNote, Summary: s.Summary, UpdatedAt: s.UpdatedAt, Archived: true})
-	}
-	st.mu.Unlock()
-	slices.SortFunc(a.archive, func(s, t *Session) int { return cmp.Compare(t.UpdatedAt, s.UpdatedAt) })
-	return a.archive
-}
-
-func (c *scene) itemDetail(s *Session, it *Item, position int) {
-	c.button(box{18, 150, 108, 30}, "items", L("‹ 返回清单", "‹ Checklist"), false, func() { c.popup = ""; c.node = ""; c.scroll = 0 })
-	available := c.w - 156
-	if !s.Archived && c.w >= 350 {
-		available -= 166
-		for i, n := range []string{L("改步骤", "Edit step"), L("备注", "Note")} {
-			c.button(box{c.w - 180 + float64(i)*82, 150, 76, 30}, "edit-"+n, n, false, func() {
-				value := it.Text
-				if i == 1 {
-					value = it.Note
-				}
-				c.editField(n, value, func(text string) error {
-					patch := ItemPatch{ByUser: true, ExactID: true}
-					if i == 0 {
-						patch.Text = &text
-					} else {
-						patch.Note = &text
-					}
-					_, err := c.app.f.srv.store.PatchItem(s.ID, it.ID, patch)
-					return err
-				})
-			})
-		}
-	}
-	step := fmt.Sprintf(L("第 %d 步", "Step %d"), position)
-	if it.Group != "" {
-		step += "   ·   " + it.Group
-	}
-	c.label(140, 165, available, 13, c.dim, step, true)
-	type itemLine struct {
-		text  string
-		size  float64
-		color uint32
-	}
-	var lines []itemLine
-	for _, field := range []struct{ name, text string }{{"", it.Text}, {L("备注", "Notes"), it.Note}, {L("结果", "Result"), it.Result}, {L("证据", "Evidence"), it.Evidence}} {
-		if field.text == "" {
-			continue
-		}
-		size := 14.
-		if field.name != "" {
-			lines = append(lines, itemLine{field.name, 13, c.dim})
-		} else {
-			size = 18
-		}
-		for _, part := range wrap(field.text, (c.w-80)/size) {
-			lines = append(lines, itemLine{part, size, c.ink})
-		}
-	}
-	cols := max(1, int((c.w-34)/82))
-	bottom := c.h - 10
-	if !s.Archived {
-		bottom -= float64((5+cols-1)/cols) * 40
-	}
-	height := max(66., min(bottom-201, 38+float64(len(lines))*29))
-	c.frost(box{18, 191, c.w - 36, height}, 18)
-	first, end := c.rowsIn(len(lines), box{18, 206, c.w - 40, height - 30}, 29)
-	for i := first; i < end; i++ {
-		row := lines[i]
-		c.label(36, 222+float64(i-first)*29, c.w-74, row.size, row.color, row.text, row.size != 14)
-	}
-	y := 201 + height
-	if !s.Archived {
-		x := 20.
-		for _, status := range []string{"todo", "doing", "done", "blocked", "skipped"} {
-			title, _ := c.status(status)
-			if x+76 > c.w-14 {
-				x = 20
-				y += 40
-			}
-			c.button(box{x, y, 76, 32}, status, title, it.Status == status, func() {
-				_, err := c.app.f.srv.store.PatchItem(s.ID, it.ID, ItemPatch{Status: &status, ByUser: true, ExactID: true})
-				c.check(err)
-			})
-			x += 82
-		}
-	}
-}
-func wrap(s string, maxWidth float64) []string {
-	var lines []string
-	for _, line := range strings.Split(s, "\n") {
-		start := 0
-		w := 0.
-		for i, ch := range line {
-			if w+runeWidth(ch) > maxWidth && i > start {
-				lines = append(lines, line[start:i])
-				start = i
-				w = 0
-			}
-			w += runeWidth(ch)
-		}
-		lines = append(lines, line[start:])
-	}
-	return lines
-}
+type panelRect struct{ X, Y, W, H int32 }

@@ -4,7 +4,7 @@
 
 | 条目 | 内容 |
 |---|---|
-| [大屏可视化状态机与自动归档实施](screen-state-machine-impl-20261210.md) | 2026-12-12 补齐 Windows NSH 原生窗口、Acrylic 材质、状态图视口、工具退出回收和实测记录，涵盖 `statemachine.go` 形式化检验、短周期自动归档与 `callbacks.go` 双向召回、`web/state-machine.js` 无侧栏大屏与 CI 契约校验 |
+| [大屏可视化状态机与自动归档实施](screen-state-machine-impl-20261210.md) | 2026-12-12 恢复 WebView2 悬浮窗，优化归档加载和全屏取景，记录进程树测量与工具断开回收，涵盖 `statemachine.go` 形式化检验、短周期自动归档与 `callbacks.go` 双向召回、`web/state-machine.js` 无侧栏大屏与 CI 契约校验 |
 | [大屏可视化状态机与自动归档规划](screen-state-machine-plan-20261210.md) | 2026-12-10 规划：以结构化状态机替代模块流程卡、短周期自动归档与双向回调、移除常驻侧栏及八层兜底架构 |
 | [屏幕跑马灯通知](screen-marquee-20261119.md) | 托盘开关、透明窗口与 WS_EX_LAYERED 互斥导致无法点穿、改用“鼠标让开”、新增 view 必须在 renderNow 提前返回 |
 | [画布堆叠与悬浮反馈](screen-overlap-and-hover-20261103.md) | 0.5.28 保存坐标重现、异步尺寸碰撞、连线动效开关、侧栏过渡与节点提示 |

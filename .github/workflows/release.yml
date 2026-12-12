@@ -12,7 +12,6 @@ permissions:
 jobs:
   build:
     runs-on: windows-latest
-    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -21,12 +20,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Build native desktop
-        shell: pwsh
-        run: |
-          rustup target add aarch64-pc-windows-msvc
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          ./scripts/build-native.ps1 -Arch amd64
       - name: Test
         shell: pwsh
         run: |
@@ -34,6 +27,8 @@ jobs:
           go vet ./...
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           go test -count=1 ./...
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          go test -count=1 github.com/jchv/go-webview2/pkg/edge
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: UI tests
         run: node --test web/*.test.cjs
@@ -45,12 +40,8 @@ jobs:
           $flags = "-H windowsgui -s -w -X main.version=$v -X main.updateRepo=${{ github.repository }}"
           New-Item -ItemType Directory -Force dist | Out-Null
           go build -trimpath -ldflags $flags -o dist/tick-windows-amd64.exe .
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Remove-Item -LiteralPath native/bin/tick_nsh_amd64.dll
-          ./scripts/build-native.ps1 -Arch arm64
           $env:GOARCH = 'arm64'
           go build -trimpath -ldflags $flags -o dist/tick-windows-arm64.exe .
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Push-Location dist
           Get-ChildItem tick-* | ForEach-Object { "{0}  {1}" -f (Get-FileHash $_ -Algorithm SHA256).Hash.ToLower(), $_.Name } | Set-Content -Encoding ascii SHA256SUMS
           Pop-Location

@@ -117,6 +117,7 @@ func NewWithOptions(options WebViewOptions) WebView {
 	if err != nil {
 		log.Fatal(err)
 	}
+	defer settings.ReleaseSettings()
 	// disable context menu
 	err = settings.PutAreDefaultContextMenusEnabled(options.Debug)
 	if err != nil {
@@ -243,6 +244,9 @@ func wndproc(hwnd, msg, wp, lp uintptr) uintptr {
 		case w32.WMClose:
 			_, _, _ = w32.User32DestroyWindow.Call(hwnd)
 		case w32.WMDestroy:
+			windowContextSync.Lock()
+			delete(windowContext, hwnd)
+			windowContextSync.Unlock()
 			w.Terminate()
 		case w32.WMGetMinMaxInfo:
 			lpmmi := (*w32.MinMaxInfo)(unsafe.Pointer(lp))
@@ -379,6 +383,9 @@ func (w *webview) Run() {
 				v()
 			}
 		} else if msg.Message == w32.WMQuit {
+			if c, ok := w.browser.(*edge.Chromium); ok && getWindowContext(w.hwnd) != w {
+				c.CloseController()
+			}
 			return
 		}
 		r, _, _ := w32.User32GetAncestor.Call(uintptr(msg.Hwnd), w32.GARoot)

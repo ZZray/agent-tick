@@ -5,11 +5,12 @@ package main
 // 贴边吸附与自动隐藏（像 QQ 那样）：
 //   - 拖到工作区左 / 右 / 上边缘附近松手，窗口吸过去贴齐，记为“停靠”。
 //   - 停靠后鼠标离开一会儿，面板缩成贴边的小标签（显示各会话进度）；鼠标碰到标签就展开。
-//   - 从托盘叫回时展开并停留几秒。
+//   - 收着时来了消息，标签变成气泡显示内容（页面负责）；从托盘叫回时展开并停留几秒。
 //   - 前台有全屏程序（游戏、视频、演示）时整个窗口让开，退出全屏后回来。
 // 窗口移动在宿主侧逐帧 SetWindowPos，跨线程调用 Windows 允许，不依赖网页。
 
 import (
+	"fmt"
 	"log"
 	"math"
 	"sync/atomic"
@@ -102,7 +103,7 @@ func (f *floatWin) slideTo(x, y int32) {
 	}
 }
 
-// setTucked 收起 / 展开：切换为标签或完整面板，
+// setTucked 收起 / 展开：只改状态并告诉页面；页面换成标签或完整面板，
 // 再通过 tickFit 报告新尺寸，窗口跟着内容逐帧变形（见 fit）
 func (f *floatWin) setTucked(on bool) {
 	if f.dockEdge() == "" || f.tucked.Load() == on {
@@ -123,13 +124,17 @@ func (f *floatWin) setTucked(on bool) {
 }
 
 // applyStripLook 收起成长条时，窗口去掉 Acrylic、圆角和 1px 边框（6px 高的窗口带边框和圆角会很难看），
-// 只保留彩色分段；展开或换成小环标签时恢复
+// 只剩页面画的彩色分段；展开或换成小环标签时恢复
 func (f *floatWin) applyStripLook() {
 	want := f.dockEdge() != "" && f.tucked.Load() && f.strip()
 	if f.stripLook.Swap(want) == want {
 		return
 	}
-	{
+	setClear(f.hwnd, want)
+	if want {
+		go theCard.warm(f) // 提前把详情卡窗口建好（隐藏着），第一次悬停不用等一两秒
+	}
+	if !glassOn { // 没有毛玻璃时 setClear 什么也不改，圆角和边框要自己去掉
 		round, border := int32(2), uint32(0x00332F2E)
 		if want {
 			round, border = 1, 0xFFFFFFFE
@@ -149,7 +154,15 @@ func (f *floatWin) stripGeom() (length, thick float64) {
 	return length, 6
 }
 
-func (f *floatWin) notifyDock() { f.pushHostState() }
+// notifyDock 告诉页面当前停靠状态，页面据此画露在外面的那条窄边；
+// 长度和粗细是给长条用的：页面照这个尺寸画，窗口再按页面报的尺寸摆（见 fit）
+func (f *floatWin) notifyDock() {
+	edge, tucked := f.dockEdge(), f.tucked.Load()
+	length, thick := f.stripGeom()
+	f.dispatch(func() {
+		f.w.Eval(fmt.Sprintf("window.tickDock && tickDock(%q, %t, %.1f, %.1f)", edge, tucked, length, thick))
+	})
+}
 
 // afterDrag 拖动松手后：靠近边缘就吸过去并停靠，否则取消停靠
 func (f *floatWin) afterDrag() {
@@ -228,8 +241,8 @@ func (f *floatWin) dockLoop() {
 		inside := c.X >= r.Left-m && c.X < r.Right+m && c.Y >= r.Top-m && c.Y < r.Bottom+m
 		now := time.Now()
 		if f.tucked.Load() {
-			// 收着时鼠标停上去不展开整个浮窗：长条 / 小环标签由原生窗口处理悬停（弹出任务详情卡，见 card_windows.go），
-			// 点击标签展开
+			// 收着时鼠标停上去不展开整个浮窗：长条 / 小环标签由页面自己处理悬停（弹出任务详情卡，见 card_windows.go），
+			// 双击标签（页面调 tickUntuck）才展开
 			continue
 		}
 		if inside {
@@ -258,7 +271,7 @@ func (f *floatWin) checkFullscreen() {
 		f.fsHidden.Store(true)
 		f.dispatch(func() {
 			pShowWindow.Call(f.hwnd, swHide)
-
+			f.w.Eval("window.tickVisible && tickVisible(false)")
 		})
 	case !busy && f.fsHidden.Load():
 		f.fsHidden.Store(false)

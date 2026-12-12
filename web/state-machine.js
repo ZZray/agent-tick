@@ -283,6 +283,19 @@
         backEdge: false,
       });
 
+      // History must never participate in layout ranks or become a legal exit.
+      // Keep the latest observed return after work moves forward again.
+      const kinds = new Map(sm.states.map(st => [st.id, st.kind]));
+      const returns = (sm.history || []).filter(h => rank.has(h.from) && rank.has(h.to) &&
+        ((rank.get(h.from) ?? 0) > (rank.get(h.to) ?? 0) || h.from === h.to));
+      const last = returns.at(-1);
+      const matches = (/** @type {StateTransitionLog} */ h) => last && h.from === last.from && h.to === last.to &&
+        (sm.source === 'derived' || last.event === h.event);
+      const observed = last && {
+        reason: ['terminal','error'].includes(kinds.get(last.from) || '') ? 'reopen' : 'return',
+        count: returns.filter(matches).length, at: last.at,
+      };
+      let covered = false;
       for (const [idx, tr] of (sm.transitions || []).entries()) {
         const fromRank = rank.get(tr.from) || 0;
         const toRank = rank.get(tr.to) || 0;
@@ -291,6 +304,9 @@
         const active = sm.current === tr.from && s.status === 'running';
         const recent = analysis.lastEdgeKey === edgeKey;
         const traversed = analysis.traversedEdges.has(`${tr.from}->${tr.to}`);
+        const taken = !covered && last && last.from === tr.from && last.to === tr.to &&
+          (last.event === tr.event || sm.source === 'derived');
+        if (taken) covered = true;
         edges.push({
           id: `${s.id}:tr:${tr.id || idx}`,
           sessionId: s.id,
@@ -304,6 +320,15 @@
           traversed,
           backEdge,
           selfLoop: tr.from === tr.to,
+          observed: taken ? observed : undefined,
+        });
+      }
+      if (last && !covered) {
+        edges.push({
+          id: `${s.id}:return`, kind:'history', sessionId:s.id,
+          fromId:`${s.id}:sm:${last.from}`, toId:`${s.id}:sm:${last.to}`,
+          event:'', active:false, traversed:true, backEdge:true,
+          selfLoop:last.from === last.to, observed,
         });
       }
     }
@@ -443,6 +468,13 @@
       return { d, lx: cx, ly: top - 40 };
     }
     if (opts.backEdge) {
+      // Adjacent states sharing a column connect across the gap, never through a card.
+      if (opts.direction !== 'vertical' && a.x === b.x && a.y !== b.y) {
+        const x = a.x + Math.min(a.w, b.w) / 2;
+        const y1 = a.y < b.y ? a.y + a.h : a.y;
+        const y2 = a.y < b.y ? b.y : b.y + b.h;
+        return { d: `M${x} ${y1} L${x} ${y2}`, lx: x, ly: (y1 + y2) / 2 };
+      }
       // 回边统一走节点上方弧线，避免穿过前向状态卡
       const x1 = a.x + a.w * 0.5;
       const y1 = a.y;

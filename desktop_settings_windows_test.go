@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	webview2 "github.com/jchv/go-webview2"
 	"os"
 	"path/filepath"
 	"testing"
@@ -70,14 +71,14 @@ func TestMarqueeSettingDefaultsOffPersistsAndRollsBackOnError(t *testing.T) {
 
 func TestMarqueeIgnoresItemCardsAndDisabledSwitch(t *testing.T) {
 	tr, _ := settingsTestTray(t)
-	a := &desktopApp{f: tr.f, views: make(map[string]*nativeView)}
-	a.marquee(&Notice{Kind: "done"}) // 开关默认关
-	if len(a.views) != 0 {
+	before := len(theMarquee.queue)
+	tr.f.marquee("done", `{"kind":"done"}`) // 开关默认关
+	if len(theMarquee.queue) != before || theMarquee.opening {
 		t.Fatal("disabled marquee must not queue or open a window")
 	}
 	tr.f.set.Marquee = true
-	a.marquee(&Notice{Kind: "item"}) // 勾一项不上屏幕
-	if len(a.views) != 0 {
+	tr.f.marquee("item", `{"kind":"item"}`) // 勾一项不上屏幕
+	if len(theMarquee.queue) != before || theMarquee.opening {
 		t.Fatal("item cards must not reach the marquee")
 	}
 }
@@ -119,10 +120,10 @@ func TestNotificationDisplaySettingsPersistIndependentlyAndRollback(t *testing.T
 
 // Only Dispatch is used. No WebView, sound playback, registry write, or restart runs.
 type settingsQueueView struct {
+	webview2.WebView
 	queue chan func()
 }
 
-func (w *settingsQueueView) Terminate()         {}
 func (w *settingsQueueView) Dispatch(fn func()) { w.queue <- fn }
 
 func settingsTestTray(t *testing.T) (*tray, *settingsQueueView) {

@@ -2,196 +2,166 @@
 
 package main
 
+// 右下角提醒卡：不用 Windows 系统通知。悬浮窗页面发现“勾了一项 / 做完 / 等你”等事件时
+// 调 tickToast(卡片 JSON)，这里在悬浮窗所在屏幕的右下角开一个置顶、不抢焦点的小窗口（view=toast）显示，
+// 同时让托盘图标闪几下、按设置响提示音。窗口第一次要用时才建；卡片都消失 2 分钟后销毁，省内存。
+
 import (
-	"slices"
+	"encoding/json"
+	"fmt"
+	"log"
+	"runtime"
+	"strings"
+	"sync"
 	"time"
 	"unsafe"
+
+	webview2 "github.com/jchv/go-webview2"
 )
 
 const wsExNoActivate = 0x08000000
 
-func (a *desktopApp) notify(n *Notice) {
-	f := a.f
-	if f.dnd() || f.fsHidden.Load() {
+type toastWin struct {
+	mu      sync.Mutex
+	w       webview2.WebView
+	hwnd    uintptr
+	opening bool
+	ready   bool
+	queue   []string // 窗口还没加载好时先攒着
+	gen     int      // 每次显示 / 隐藏加一，过期的销毁计时器据此作废
+}
+
+var theToast = &toastWin{}
+
+// 托盘闪几下：勾一项轻一点，做完、等你多闪几次
+var toastBlinks = map[string]int{"item": 2, "done": 3, "failed": 3, "waiting": 4, "blocked": 4}
+
+// toast 收下一张卡片。卡片来自自己的页面，但仍按不可信输入处理：必须是 JSON 对象
+func (f *floatWin) toast(card string) {
+	var c struct {
+		Kind string `json:"kind"`
+	}
+	if !strings.HasPrefix(strings.TrimSpace(card), "{") || json.Unmarshal([]byte(card), &c) != nil {
+		return
+	}
+	if f.dnd() || f.fsHidden.Load() { // 勿扰、全屏时什么都不打扰
 		return
 	}
 	go f.playNotice()
-	if isWaiting(n.Kind) {
-		f.inDock(func() { f.peek(true, 0) })
+	n := toastBlinks[c.Kind]
+	if n == 0 {
+		n = 2
 	}
+	select {
+	case trayFlash <- n:
+	default:
+	}
+	f.marquee(c.Kind, card)
+	t := theToast
+	t.mu.Lock()
+	if t.w != nil && t.ready {
+		w := t.w
+		t.mu.Unlock()
+		w.Dispatch(func() { w.Eval("window.tickToastAdd && tickToastAdd(" + card + ")") })
+		return
+	}
+	t.queue = append(t.queue, card)
+	if t.opening {
+		t.mu.Unlock()
+		return
+	}
+	t.opening = true
+	t.mu.Unlock()
+	go t.open(f)
+}
+
+// open 在自己的线程上建窗口并跑消息循环，直到被销毁
+func (t *toastWin) open(f *floatWin) {
+	runtime.LockOSThread()
+	w := newGlassWebView(webview2.WebViewOptions{
+		DataPath:      f.dataPath, // 和悬浮窗共用一份浏览器进程
+		WindowOptions: webview2.WindowOptions{Title: "Tick 提醒", Width: 340, Height: 80},
+	})
+	if w == nil {
+		log.Printf("提醒卡窗口创建失败")
+		t.mu.Lock()
+		t.opening, t.queue = false, nil
+		t.mu.Unlock()
+		return
+	}
+	h := uintptr(w.Window())
+	pShowWindow.Call(h, swHide)
+	pSetWindowLongPtr.Call(h, uintptr(gwlStyleU()), wsPopup|wsClipChildren)
+	pSetWindowLongPtr.Call(h, uintptr(gwlExStyleU()), wsExToolWindow|wsExTopmost|wsExNoActivate)
+	dark, round := int32(1), int32(2)
+	pDwmSetWindowAttribute.Call(h, 20, uintptr(unsafe.Pointer(&dark)), 4)
+	pDwmSetWindowAttribute.Call(h, 33, uintptr(unsafe.Pointer(&round)), 4)
+	border := uint32(0x00332F2E)
+	pDwmSetWindowAttribute.Call(h, 34, uintptr(unsafe.Pointer(&border)), 4)
+	applyGlass(h, true)
+	_ = w.Bind("tickToastGlass", func() bool { return glassOn })
+	_ = w.Bind("tickToastReady", func() {
+		t.mu.Lock()
+		t.ready, t.opening = true, false
+		q := t.queue
+		t.queue = nil
+		t.mu.Unlock()
+		for _, c := range q {
+			w.Eval("tickToastAdd(" + c + ")")
+		}
+	})
+	_ = w.Bind("tickToastFit", func(cw, ch float64) { t.fit(f, cw, ch) })
+	_ = w.Bind("tickToastOpen", f.openSession)
+	t.mu.Lock()
+	t.w, t.hwnd = w, h
+	t.mu.Unlock()
+	w.Navigate(pageURL(f.srv.port, "view=toast"))
+	w.Run()
+	t.mu.Lock()
+	t.w, t.hwnd, t.ready, t.opening = nil, 0, false, false
+	t.mu.Unlock()
+	w.Destroy()
+}
+
+// fit 页面报告卡片摞的尺寸（CSS 像素）。高度 0 = 没有卡了：藏起来，2 分钟内没新卡就销毁窗口
+func (t *toastWin) fit(f *floatWin, cw, ch float64) {
+	t.mu.Lock()
+	t.gen++
+	gen, h, w := t.gen, t.hwnd, t.w
+	t.mu.Unlock()
+	if ch <= 0 || cw <= 0 {
+		pShowWindow.Call(h, swHide)
+		time.AfterFunc(2*time.Minute, func() {
+			t.mu.Lock()
+			stale := t.gen == gen && t.w == w && w != nil
+			if stale {
+				t.ready = false // 之后来的卡片先排队，等新窗口建好再显示，不会送进正在关的窗口
+			}
+			t.mu.Unlock()
+			if stale {
+				w.Dispatch(w.Terminate)
+			}
+		})
+		return
+	}
+	// 贴在悬浮窗所在屏幕工作区的右下角（任务栏上方），新卡往上长
+	s := f.scale()
+	pw, ph := int32(cw*s+0.5), int32(ch*s+0.5)
+	m := int32(12*s + 0.5)
 	wa := f.workArea()
-	w, h := f.physical(372, 124)
-	x, y := wa.Right-w-16, wa.Bottom-h-16
-	v := a.open("toast", "Tick", rect{x, y, x + w, y + h}, wsPopup, wsExToolWindow|wsExTopmost|wsExNoActivate)
-	if v != nil {
-		v.enqueueNotice(n)
-	}
-	a.marquee(n)
+	pSetWindowPos.Call(h, ^uintptr(0), uintptr(wa.Right-pw-m), uintptr(wa.Bottom-ph-m), uintptr(pw), uintptr(ph), swpNoActivate|0x40) // HWND_TOPMOST, SWP_SHOWWINDOW
 }
 
-// A burst must not replace the message underneath a mouse press. Waiting
-// notices take priority. Only the preview queue is bounded; the inbox remains.
-func (v *nativeView) queueNotice(n *Notice) {
-	q := v.pendingNotices
-	if isWaiting(n.Kind) {
-		i := 0
-		for i < len(q) && isWaiting(q[i].Kind) {
-			i++
-		}
-		q = slices.Insert(q, i, n)
-	} else {
-		q = append(q, n)
+// openSession 用户点了提醒（右下角卡片或屏幕跑马灯）：托盘停闪，打开悬浮窗并定位到那个会话
+func (f *floatWin) openSession(sid string) {
+	select { // 用户看到了，托盘别再闪
+	case trayFlash <- 0:
+	default:
 	}
-	if len(q) > 8 {
-		i := slices.IndexFunc(q, func(item *Notice) bool { return !isWaiting(item.Kind) })
-		q = slices.Delete(q, max(i, 0), max(i, 0)+1)
-	}
-	v.pendingNotices = q
-}
-
-func (v *nativeView) enqueueNotice(n *Notice) {
-	if v.notice == nil {
-		v.presentNotice(n)
-		return
-	}
-	if isWaiting(n.Kind) && !isWaiting(v.notice.Kind) && v.pressed == "" {
-		v.queueNotice(v.notice)
-		v.presentNotice(n)
-		return
-	}
-	v.queueNotice(n)
-}
-
-func (v *nativeView) nextNotice() bool {
-	if len(v.pendingNotices) == 0 || v.app.f.dnd() || v.app.f.fsHidden.Load() || (v.id == "marquee" && !v.app.f.marqueeOn()) {
-		return false
-	}
-	n := v.pendingNotices[0]
-	v.pendingNotices = slices.Delete(v.pendingNotices, 0, 1)
-	v.presentNotice(n)
-	return true
-}
-
-func (v *nativeView) presentNotice(n *Notice) {
-	v.notice = n
-	v.movingSince = time.Now()
-	stay := 6 * time.Second
-	if v.id == "marquee" {
-		_, distance := v.marqueeLine()
-		stay = max(7*time.Second, time.Duration(distance/marqueeSpeed*float64(time.Second))+3*time.Second)
-	} else {
-		if isWaiting(n.Kind) {
-			stay *= 2
+	f.dispatch(func() {
+		f.summon()
+		if strings.HasPrefix(sid, "s_") {
+			f.w.Eval(fmt.Sprintf("window.tickFocus && tickFocus(%q)", sid))
 		}
-		switch v.app.f.toastLen() {
-		case "short":
-			stay /= 2
-		case "long":
-			stay *= 2
-		}
-	}
-	v.deadline = v.movingSince.Add(stay)
-	v.show(false)
-}
-
-func (a *desktopApp) peek(at rect) {
-	if a.views["menu"] != nil || a.unread == 0 {
-		return
-	}
-	pt := point{at.Right, at.Top}
-	r := menuBounds(352, min(4, float64(a.unread))*66+48, a.f.scale(), pt, monitorWork(pt))
-	v := a.open("peek", "Tick", r, wsPopup, wsExToolWindow|wsExTopmost|wsExNoActivate)
-	if v != nil {
-		v.deadline = time.Now().Add(4 * time.Second)
-		v.show(false)
-	}
-}
-
-func (c *scene) notification() {
-	a := c.app
-	switch c.id {
-	case "card":
-		if s := a.session(c.sid); s != nil {
-			c.row(s, box{8, 10, c.w - 16, c.h - 20}, func() { openPanel(a.f.srv, a.f, "#"+s.ID); a.closeView("card") })
-		}
-	case "peek":
-		c.symbol("inbox", 24, 22, c.accent)
-		c.label(44, 22, c.w-60, 14, c.ink, L("未读消息", "Unread"), true)
-		c.fill(box{16, 43, c.w - 32, 1}, 0, c.rule)
-		y := 44.
-		for _, n := range a.notices {
-			if n.Read {
-				continue
-			}
-			if y > c.h-58 {
-				break
-			}
-			c.label(16, y+12, c.w-32, 14, c.ink, n.Title, true)
-			c.label(16, y+36, c.w-32, 13, c.dim, n.Text, false)
-			c.bind(box{0, y, c.w, 60}, n.ID, func() { a.readNotice(n); a.closeView("peek") })
-			y += 66
-		}
-	case "toast", "marquee":
-		n := c.notice
-		if n == nil {
-			return
-		}
-		_, tone := c.status(n.Kind)
-		switch n.Kind {
-		case "success":
-			tone = c.green
-		case "warning":
-			tone = c.amber
-		case "info":
-			tone = c.accent
-		}
-		c.bind(box{0, 0, c.w, c.h}, "open-"+n.ID, func() { a.readNotice(n); a.closeView(c.id) })
-		if c.id == "marquee" {
-			c.fill(box{0, 0, 4, c.h}, 0, tone)
-			c.scrollMarquee(tone)
-			return
-		}
-		c.mark(n.Kind, 25, 23, 8, tone, c.bg)
-		meta := n.Agent
-		if meta == "" {
-			meta = "Tick"
-		}
-		if task := a.session(n.SessionID); task != nil {
-			meta += "   ·   " + task.Title
-		}
-		c.label(44, 23, c.w-100, 13, c.dim, meta, true)
-		title, body := n.Title, n.Text
-		if title == "" {
-			title, body = body, ""
-		}
-		c.label(17, 54, c.w-52, 17, c.ink, title, true)
-		c.symbol("jump", c.w-27, 54, c.dim)
-		lines := wrap(body, (c.w-38)/14)
-		for i, l := range lines {
-			if i >= 2 {
-				break
-			}
-			if i == 1 && len(lines) > 2 {
-				l = elide(l+"…", (c.w-38)/14)
-			}
-			c.label(17, 82+float64(i)*21, c.w-38, 14, c.dim, l, false)
-		}
-		c.control(box{c.w - 43, 6, 34, 32}, "close-"+n.ID, "close", false, func() { a.closeView(c.id) })
-	}
-}
-func (a *desktopApp) readNotice(n *Notice) {
-	_, err := a.f.srv.store.ReadNotices(ReadInput{IDs: []string{n.ID}})
-	a.main.check(err)
-	dest := "#notices"
-	if n.SessionID != "" {
-		dest = "#" + n.SessionID
-	}
-	openPanel(a.f.srv, a.f, dest)
-}
-func (v *nativeView) underCursor() bool {
-	var p point
-	var r rect
-	pGetCursorPos.Call(uintptr(unsafe.Pointer(&p)))
-	pGetWindowRect.Call(v.hwnd, uintptr(unsafe.Pointer(&r)))
-	return p.X >= r.Left && p.X < r.Right && p.Y >= r.Top && p.Y < r.Bottom
+	})
 }

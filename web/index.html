@@ -1263,7 +1263,24 @@ html.nocur,html.nocur *{cursor:none!important}
 .cv-pop{position:absolute;z-index:130;top:10px;width:min(380px,calc(100% - 24px));max-height:min(460px,calc(100% - 24px));display:flex;flex-direction:column;
   border:1px solid var(--line-strong);border-radius:var(--r-xl);background:var(--bg-2);box-shadow:var(--shadow-pop);overflow:hidden;
   transform-origin:top left;animation:cv-pop-in 180ms var(--ease-out)}
-.cv-tasks-pop{left:12px}
+.cv-list-btn{display:inline-flex;flex:none;gap:7px;align-items:center;padding:0 10px;height:2.2em;font-size:.9em;color:var(--text-1);background:var(--layer-2);border:1px solid var(--line);border-radius:var(--r-lg)}
+.cv-list-btn:hover,.cv-list-btn[aria-expanded=true]{background:var(--active);border-color:var(--brand)}
+.cv-list-btn .num{font-size:.88em;color:var(--text-2)}
+.cv-list-btn:disabled{opacity:.55}
+.cv-task-pill{min-width:0}
+.cv-tasks-pop{left:12px;width:min(450px,calc(100% - 24px));max-height:min(640px,calc(100% - 24px))}
+.cv-tasks-pop .cv-pop-row{padding:12px;flex:none;gap:14px}
+.cv-tasks-pop .cv-pop-copy{gap:5px}
+.cv-tasks-pop .cv-pop-title{font-size:14px;font-weight:600}
+.cv-tasks-pop .cv-pop-meta{font-size:12px;color:var(--text-2)}
+.cv-tasks-pop .cv-pop-meta span{overflow:hidden;text-overflow:ellipsis}
+.cv-tasks-pop .cv-pop-meta span:first-child{flex:none}
+.cv-list-progress{height:4px;background:var(--layer-3);border-radius:4px;overflow:hidden;margin-top:3px}
+.cv-list-progress i{display:block;height:100%;border-radius:inherit;background:var(--brand)}
+.wait .cv-list-progress i{background:var(--orange)}
+.cv-list-count{display:grid;text-align:right;color:var(--text-2);gap:4px;font-size:12px}
+.cv-list-count b{font-size:15px;color:var(--text-1)}
+.cv-tasks-pop [aria-pressed=true] .cv-pop-title:before{content:'✓';color:var(--brand);margin-right:7px}
 .cv-archived-pop{right:12px;transform-origin:top right}
 @keyframes cv-pop-in{from{opacity:0;transform:translateY(-4px) scale(.98)}to{opacity:1;transform:none}}
 @media(prefers-reduced-motion:reduce){.cv-pop{animation:none}}
@@ -1342,8 +1359,6 @@ html.nocur .scr-esc{opacity:0}
 /* 画布：世界坐标原点在左上角，整体做 translate + scale；点阵背景画在世界里，跟着一起移动缩放 */
 .cv-world{position:absolute;left:0;top:0;transform-origin:0 0}
 .cv-world.anim{transition:transform 320ms var(--ease-out)}
-.cv-world::before{content:"";position:absolute;left:-12000px;top:-12000px;width:24000px;height:24000px;pointer-events:none;
-  background-image:radial-gradient(circle,var(--line-strong) 1.1px,transparent 1.6px);background-size:32px 32px;background-position:-4px -4px;opacity:.55}
 .scr[data-grab]{cursor:grabbing}
 /* 状态迁移有向边：前向/回边曲线带箭头，当前出边流动高亮 */
 .cv-edges{position:absolute;left:0;top:0;width:1px;height:1px;overflow:visible;pointer-events:none;color:var(--text-3)}
@@ -1351,7 +1366,7 @@ html.nocur .scr-esc{opacity:0}
 .cv-edges .traversed>.cv-base{stroke:var(--green);stroke-opacity:.58}
 .cv-edges .entry>.cv-base{stroke-dasharray:4 4;stroke-opacity:.38}
 .cv-edges .back>.cv-base{stroke-dasharray:5 4}
-.cv-edges .cv-flow{stroke:var(--brand);stroke-width:1.8;stroke-opacity:0;stroke-dasharray:3 97;stroke-linecap:round;animation:cv-flow 4.8s linear infinite;animation-play-state:paused}
+.cv-edges .cv-flow{stroke:var(--brand);stroke-width:1.8;stroke-opacity:0;stroke-dasharray:3 97;stroke-linecap:round;animation:cv-flow 4.8s linear 2;animation-play-state:paused}
 .cv-edges .live>.cv-flow{stroke-opacity:.88;animation-play-state:running}
 .cv-edges.paused .cv-flow{animation-play-state:paused}
 .cv-edges.flow-off .cv-flow{display:none;animation:none}
@@ -1569,6 +1584,203 @@ html[data-view=marquee],html[data-view=marquee] body{background:transparent!impo
 .mq-sub{font-size:13px;color:#B4B7BC;filter:drop-shadow(0 1px 2px rgba(0,0,0,.8))}
 .mq-cv{position:fixed;inset:0;pointer-events:none}
 
+/* 全屏独立样式，悬浮窗继续使用原有字号和材质。 */
+.scr .scr-h{height:4.35em;background:color-mix(in srgb,var(--bg-2) 88%,transparent)}
+.scr .cv-stage{background-image:radial-gradient(color-mix(in srgb,var(--text-3) 20%,transparent) .8px,transparent 1px);background-size:26px 26px}
+.scr .sm-node,.scr .sm-root{border-radius:17px;gap:10px;padding:16px;box-shadow:0 0 0 1px var(--line),0 8px 22px -12px #0003}
+.scr .sm-node{width:208px}
+.scr .sm-root{width:250px;background:color-mix(in srgb,var(--bg-2) 94%,var(--brand))}
+.scr .sm-node-label,.scr .sm-root-title{font-size:16px;letter-spacing:.01em}
+.scr .sm-node.future{opacity:.9}
+.scr .sm-node.current{box-shadow:0 0 0 1.6px var(--rc),0 0 0 6px color-mix(in srgb,var(--rc) 9%,transparent),0 16px 32px -18px color-mix(in srgb,var(--rc) 40%,transparent)}
+.scr .sm-kind{font-size:12px;padding:2px 8px}
+.scr .sm-node-id{font-size:11px;color:var(--text-3);white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.scr .sm-node-step{font-size:13px}
+.sm-focus{position:absolute;left:28px;top:24px;max-width:calc(100% - 56px);pointer-events:none;display:grid;gap:6px}
+.sm-focus small{font-size:12px;color:var(--text-3);display:flex;align-items:center;gap:8px}
+.sm-focus small::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--rc,var(--brand))}
+.sm-focus b{font-size:clamp(20px,2vw,32px);font-weight:600;line-height:1.3}
+.sm-focus span,.sm-focus b{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.sm-focus span{font-size:13px;color:var(--text-2)}
+@media(max-height:800px){.scr .cv-minimap{width:130px;height:72px}}
+@media(max-height:680px),(max-width:800px){.sm-focus{display:none}}
+.jr-switch,.jr-head button{font-size:13px;font-weight:500;color:var(--text-2);padding:6px 11px;border:1px solid var(--line);border-radius:9px;background:var(--bg-2)}
+.jr-switch:hover,.jr-head button:hover{background:var(--hover)}
+.journey{--accent:color-mix(in srgb,var(--brand) 60%,var(--text-1));--g:clamp(16px,2.1vw,38px);
+  position:absolute;inset:0;display:flex;flex-direction:column;gap:var(--g);padding:var(--g);overflow:auto;
+  background:radial-gradient(80% 100% at 98% -20%,color-mix(in srgb,var(--brand) 13%,transparent),transparent 85%),var(--bg);
+  font-size:clamp(14px,1vw,18px);line-height:1.5;text-align:left}
+.journey :is(h2,h3,h4,p,pre){margin:0}
+.journey button:focus-visible,.jr-switch:focus-visible{outline:2px solid var(--accent);outline-offset:-3px}
+.jr-summary,.jr-head,.jr-meta,.jr-kicker{display:flex;align-items:center}
+.jr-summary{gap:3vw;padding:0 1vw;flex:none}
+.jr-heading{flex:1;min-width:0}
+.jr-kicker,.jr-meta,.jr-head>span,.jr-count span{font-size:.92em;color:var(--text-3);font-variant-numeric:tabular-nums}
+.jr-kicker{gap:8px;font-weight:500;color:var(--accent)}
+.jr-kicker i{width:8px;height:8px;background:var(--brand);border-radius:50%;box-shadow:0 0 0 4px color-mix(in srgb,var(--brand) 14%,transparent)}
+.jr-heading h2{font-size:clamp(24px,2vw,38px);line-height:1.4;font-weight:600;margin:5px 0;letter-spacing:-.02em;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.jr-heading p{max-width:62em;color:var(--text-2);overflow-wrap:anywhere;user-select:text;max-height:4.5em;overflow:auto}
+.jr-count{display:grid;gap:4px}
+.jr-count b{font-size:2.25em;font-weight:550;line-height:1.1;letter-spacing:-.045em}
+.jr-count small{font-size:.56em;color:var(--text-3);font-weight:400}
+.jr-ring{width:6.4em;aspect-ratio:1;display:grid;place-items:center;border-radius:50%;background:conic-gradient(var(--accent) var(--pct),var(--line) 0)}
+.jr-ring b{display:grid;place-items:center;border-radius:50%;width:82%;height:82%;background:var(--bg-2);font-size:1.36em;font-weight:600}
+.jr-body{flex:1;min-height:0;display:grid;grid-template-columns:1.66fr 1fr;gap:var(--g)}
+.jr-plan,.jr-inspect{min-width:0;min-height:0;display:flex;flex-direction:column}
+.jr-head{gap:12px;height:3.5em;flex:none}
+.jr-head h3{font-size:1.16em;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.jr-head button{margin-left:auto}
+.jr-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;grid-auto-rows:minmax(4.15em,1fr);align-content:start;overflow:auto;scrollbar-width:thin;padding:2px}
+.jr-phase{min-width:0;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:7px 9px;padding:.72em .88em;
+  background:var(--bg-2);border-radius:13px;border:1px solid var(--line);box-shadow:0 1px 3px #00000005;text-align:left;transition:border-color 150ms,background 150ms}
+.jr-phase b{font-weight:550;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.jr-phase small,.jr-no{font-size:.85em;color:var(--text-3)}
+.jr-phase:hover{border-color:var(--brand)}
+.jr-phase[aria-pressed=true]{border-color:var(--brand);background:color-mix(in srgb,var(--brand) 11%,var(--bg-2));box-shadow:0 0 0 1px var(--brand)}
+.jr-phase[aria-pressed=true] .jr-no,.jr-phase[aria-pressed=true] b{color:var(--accent)}
+.jr-track{grid-column:1/-1;display:flex;gap:4px;height:4px}
+.jr-track i{flex:1;border-radius:4px;background:var(--step,var(--line-strong))}
+.journey .done{--step:var(--green)}.journey .doing{--step:var(--blue)}.journey .blocked{--step:var(--orange)}.journey .failed{--step:var(--red)}.journey .skipped{--step:var(--text-4)}
+.jr-inspect{background:color-mix(in srgb,var(--bg-2) 92%,transparent);border:1px solid var(--line);border-radius:20px;padding:.55em 1.55em 1em;box-shadow:0 16px 36px -28px #0003}
+.jr-inspect .jr-head{border-bottom:1px solid var(--line)}
+.jr-inspect .jr-head>span{color:var(--accent);font-weight:600}
+.jr-steps{flex:1;padding:0 .6em 0 .5em;overflow:auto;scrollbar-width:thin;user-select:text;overflow-wrap:anywhere}
+.jr-nav{display:flex;flex:none;flex-direction:row;justify-content:space-between;gap:12px;border-top:1px solid var(--line);padding-top:.8em}
+.jr-nav button{font-size:.94em;color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:49%}
+.jr-nav button:hover,.jr-head button[aria-pressed=true]{color:var(--accent)}
+.jr-nav button:last-child{margin-left:auto}
+.jr-track i.done{background:color-mix(in srgb,var(--text-4) 66%,transparent)}
+.jr-track i.pass{background:var(--green)}
+.jr-track i.skipped{background:repeating-linear-gradient(115deg,var(--text-4) 0 3px,transparent 3px 6px)}
+.jr-phase[data-current]{border-color:var(--blue)}
+.jr-phase[data-current] .jr-no{color:var(--blue);font-weight:700}
+.jr-head .jr-confirm{margin-left:0;display:inline-flex;align-items:center;gap:6px}
+.jr-confirm i{border-radius:2px;background:var(--green);width:12px;height:4px}
+.jr-trace{display:flex;align-items:center;gap:12px;width:100%;text-align:left;position:relative;padding:.82em .35em;border-bottom:1px solid var(--line-soft)}
+.jr-trace:is(button):hover{background:var(--hover);border-radius:8px}
+.jr-trace time{flex:none;font:500 .9em var(--mono);color:var(--text-3)}
+.jr-trace span{min-width:0;overflow-wrap:anywhere}
+.jr-trace small{color:var(--text-3);display:block}
+.jr-trace i{color:var(--text-3);font-style:normal;padding:0 .55em}
+.jr-trace b{font-weight:600}
+.jr-trace em{font-size:.84em;color:var(--accent);margin-left:auto;flex:none;font-style:normal}
+.jr-trace[data-reopen] em{color:color-mix(in srgb,var(--orange) 58%,var(--text-1))}
+.jr-trace-note{padding:10px 0;color:var(--text-3);font-size:.91em}
+@media(max-width:1170px){.jr-plan .jr-head>span{display:none}.jr-plan .jr-head h3{margin-right:auto}.jr-plan .jr-head button{padding:5px 7px}}
+@media(max-width:650px){.jr-plan .jr-head h3{display:none}.jr-plan .jr-head{justify-content:space-between}}
+.jr-grid{align-content:stretch;flex:1;min-height:0}
+.jr-grid:has(.jr-phase:nth-child(-n+9):last-child){grid-auto-rows:5em;align-content:start}
+.jr-head .jr-confirm[aria-pressed=true]{border-color:var(--brand)}
+.journey[data-alert] .jr-kicker{color:color-mix(in srgb,var(--orange) 65%,var(--text-1))}
+.journey[data-alert] .jr-kicker i{background:var(--orange)}
+.jr-inspect .jr-head>span{flex:none}
+.jr-inspect .jr-head h3{min-width:0}
+.jr-head{flex-wrap:nowrap}
+.jr-plan .jr-head>span{margin-right:auto}
+.jr-plan .jr-head button{margin-left:0}
+@media(max-width:980px){.jr-plan .jr-head>span{display:none}.jr-head .jr-confirm{margin-left:auto}.jr-head{gap:6px}}
+.jr-step{position:relative;padding:1.3em 0 .6em 1.45em;line-height:1.65}
+.jr-step:before,.jr-step:not(:last-child):after{position:absolute;content:"";left:0;top:2em;transform:translate(-50%,-50%)}
+.jr-step:before{height:9px;width:9px;border-radius:50%;background:var(--step,var(--text-4));box-shadow:0 0 0 4px color-mix(in srgb,var(--step,var(--text-4)) 14%,transparent)}
+.jr-step:not(:last-child):after{height:calc(100% - 22px);top:calc(2em + 11px);transform:none;border-left:1px solid var(--line-strong)}
+.jr-meta{gap:10px}.jr-meta strong{font-weight:500;color:color-mix(in srgb,var(--step,var(--text-3)) 65%,var(--text-1))}
+.jr-meta time{margin-left:auto}
+.jr-step h4{font-size:1.1em;font-weight:600;margin:5px 0}
+.jr-step p{white-space:pre-wrap;color:var(--text-2)}
+.jr-step pre{margin-top:8px;white-space:pre-wrap;font: .9em/1.6 var(--mono);background:var(--layer-2);border-radius:8px;padding:9px}
+@media(max-height:820px){.journey{gap:12px;padding-block:16px}.jr-grid{gap:7px;grid-auto-rows:minmax(3.75em,1fr)}.jr-phase{padding:.48em .8em}}
+@media(max-width:1120px){.jr-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.jr-body{grid-template-columns:1.3fr 1fr}.jr-count{display:none}}
+@media(max-width:760px){.jr-body{display:flex;flex-direction:column}.jr-plan{height:44%;flex:none}.jr-inspect{flex:1}.jr-ring{display:none}.jr-summary{padding:0}.jr-grid{grid-template-columns:repeat(auto-fit,minmax(155px,1fr))}.scr-h:has(.jr-switch) .scr-kpis{display:none}}
+@media(prefers-reduced-motion:reduce){.jr-phase{transition:none}}
+.sm-focus.monitor{top:0;left:0;right:0;max-width:none;display:grid;grid-template-columns:minmax(155px,1.2fr) 2.25fr 1.8fr auto;gap:0;
+  align-items:center;background:color-mix(in srgb,var(--bg-2) 76%,transparent);border-bottom:1px solid var(--line);
+  padding:15px 0;pointer-events:auto;cursor:default;--accent:color-mix(in srgb,var(--brand) 64%,var(--text-1))}
+.monitor>div{min-width:0;padding:0 clamp(16px,2vw,36px);display:grid;gap:5px}
+.monitor>div+div{border-left:1px solid var(--line)}
+.monitor>div:not(:first-child) small:before{display:none}
+.monitor>div:first-child small{color:var(--accent);font-weight:600}
+.monitor.attention{--rc:var(--orange);--accent:color-mix(in srgb,var(--orange) 65%,var(--text-1))}
+.monitor strong,.monitor time{font-size:clamp(15px,1.18vw,23px);font-weight:500;line-height:1.4}
+.monitor strong{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.monitor small{font-size:clamp(12px,.92vw,17px)}
+.monitor b{font-size:clamp(18px,1.55vw,29px)}
+.monitor time{font-size:clamp(17px,1.32vw,24px)}
+.scr .folded :is(.sm-node,.sm-root){width:182px;height:74px;padding:11px 13px;gap:7px;border-radius:13px;justify-content:center}
+.folded .sm-root-foot,.folded .sm-root>.cv-q,.folded .sm-root>.cv-result-summary{display:none}
+.folded .sm-root-title{display:block;text-overflow:ellipsis;white-space:nowrap}
+.folded .sm-root-top .tile{height:18px;width:18px}
+.folded .sm-root-top{gap:5px}
+.folded .sm-node-label,.folded .sm-root-title{font-size:15px}
+.scr .folded .sm-kind{padding:0;border:0;background:transparent;color:var(--text-3);font-size:12px}
+.sm-order{color:var(--text-3);font-size:12px;font-weight:500}
+.scr .folded .visited.ok .sm-kind,.scr .folded .current.run .sm-kind{color:color-mix(in srgb,var(--green) 65%,var(--text-1))}
+.scr .folded .current .sm-kind{font-weight:600}
+.scr .sm-node.wait .sm-kind{color:color-mix(in srgb,var(--orange) 68%,var(--text-1))}
+.scr .sm-node.bad .sm-kind{color:var(--red)}
+.scr .sm-node.current.wait{--rc:var(--orange)}
+.scr .sm-node.current.bad{--rc:var(--red)}
+.scr .sm-node.current:is(.bad,.wait) .sm-kind{border-color:color-mix(in srgb,var(--rc) 46%,transparent);background:color-mix(in srgb,var(--rc) 12%,transparent)}
+.folded .sm-node.future{border:1px dashed var(--line-strong);box-shadow:none;color:var(--text-3)}
+.folded .sm-node.future .sm-node-label{color:var(--text-2)}
+.cv-edges .completed>.cv-base,.cv-edges .recent>.cv-base{stroke:var(--green);stroke-width:2;stroke-opacity:.85}
+.cv-edges .live:not(.recent)>.cv-base{stroke:var(--brand);stroke-opacity:.82;stroke-dasharray:4 4}
+@media(max-width:880px){.sm-focus.monitor{grid-template-columns:1fr 1.6fr 1.2fr}.monitor>div:last-child{display:none}}
+@media(max-width:600px){.sm-focus.monitor{grid-template-columns:1fr 1.6fr}.monitor>div:nth-child(3){display:none}}
+@media(max-height:560px){.sm-focus.monitor{padding:7px 0}}
+.scr .expanded-plan .sm-node{width:290px;padding:16px;gap:10px;border-radius:18px}
+.scr .expanded-plan .sm-node.current{width:432px;padding:18px 20px;gap:12px;border-radius:21px}
+.scr .expanded-plan .sm-node.current .sm-node-label{font-size:21px}
+.scr .expanded-plan .sm-node-label{font-size:17px;white-space:normal;overflow-wrap:anywhere}
+.expanded-plan .sm-node-count{color:var(--text-2);font-size:13px}
+.expanded-plan .sm-node-id{font-size:12px}
+.expanded-plan .sm-node-head{gap:10px}
+.expanded-plan .sm-worklist{display:grid;gap:3px}
+.sm-work{display:grid;grid-template-columns:16px minmax(0,1fr) auto;align-items:start;gap:9px;padding:8px 4px;color:var(--text-2);line-height:1.45;font-size:13px}
+.sm-work+.sm-work{border-top:1px solid var(--line-soft)}
+.current .sm-work{font-size:15px;padding:9px 8px;gap:10px}
+.sm-work i{display:grid;place-items:center;height:15px;width:15px;margin-top:3px;font:700 11px/1 var(--font);color:var(--text-3);border:1px solid var(--line-strong);border-radius:50%}
+.sm-work span,.sm-work small{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.sm-work small{font-size:12px;line-height:1.5;color:var(--text-3);margin-top:3px;-webkit-line-clamp:1}
+.sm-work time,.sm-work em{display:block;font-size:12px;line-height:1.75;color:var(--text-3);text-align:right;white-space:nowrap;font-style:normal}
+.sm-work.done i,.sm-work.done em{color:color-mix(in srgb,var(--green) 72%,var(--text-1))}
+.sm-work.done i{border-color:transparent;background:color-mix(in srgb,var(--green) 16%,transparent)}
+.sm-work:is(.doing,.blocked,.failed){--work:var(--brand);background:color-mix(in srgb,var(--work) 10%,transparent);border-radius:9px;box-shadow:inset 3px 0 var(--work);color:var(--text-1);font-weight:550}
+.sm-work.blocked{--work:var(--orange)}.sm-work.failed{--work:var(--red)}
+.sm-work:is(.doing,.blocked,.failed) i{background:var(--work);color:var(--bg-2);border:none;font-size:9px}
+.sm-work:is(.doing,.blocked,.failed) :is(time,em){color:color-mix(in srgb,var(--work) 62%,var(--text-1))}
+.sm-work.blocked small,.sm-work.doing small{color:var(--text-2);-webkit-line-clamp:2}
+.sm-work.todo,.sm-work.skipped{color:var(--text-3)}
+.sm-extra{font-size:12px;color:var(--text-3);padding:4px}
+.sm-extra:hover{color:var(--text-1)}
+.cv-edges marker path{fill:var(--text-3);stroke:none}
+.cv-map-node.selected{opacity:.44}.cv-map-node.current{opacity:1;fill:var(--brand);stroke:var(--text-1);stroke-width:1;vector-effect:non-scaling-stroke}
+.scr:has(.expanded-plan) .cv-minimap{width:196px;height:50px}
+@media(max-width:1100px){.scr-h:has(.jr-switch) .scr-kpis .scr-kpi:not(.wait):not(.cv-total){display:none}}
+@media(max-width:860px){.scr-h:has(.jr-switch) .scr-kpis,.scr-h:has(.jr-switch) .scr-clk{display:none}}
+
+.sm-route{position:absolute;bottom:13px;left:18px;right:395px;display:flex;gap:18px;align-items:center;z-index:80;pointer-events:none}
+.sm-route>*{pointer-events:auto}
+.sm-route .jr-switch{height:37px;flex:none;box-shadow:0 3px 12px #0001}
+.sm-route-body{flex:1;min-width:0;max-width:820px}
+.sm-route-caption{display:flex;align-items:center;gap:12px;font-size:13px}
+.sm-route-caption b{font-weight:550;flex:none}
+.sm-route-caption span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--text-3)}
+.sm-route-bars{display:flex;gap:4px}
+.sm-route-bars button{flex:1;height:19px;position:relative;min-width:0}
+.sm-route-bars button:after{content:"";position:absolute;inset:8px 0 6px;border-radius:3px;background:var(--line-strong)}
+.sm-route-bars .done:after{background:color-mix(in srgb,var(--green) 60%,transparent)}
+.sm-route-bars .current:after{inset-block:5px 3px;background:var(--brand)}
+.sm-route-bars .failed:after{background:var(--red)}
+.sm-route-bars button:hover:after{background:var(--text-1)}
+@media(max-width:890px){.sm-route-body{display:none}}
+@media(max-width:520px){.sm-route{display:none}}
+.cv-edges #sm-return-arrow path{fill:var(--orange)}
+.scr .cv-edges .returned>.cv-base{stroke:var(--orange);stroke-width:2;stroke-opacity:1;stroke-dasharray:none}
+.scr .cv-edges .returned>.cv-flow{display:none}
+.scr .sm-edge-pill.returned,.sm-back-note{color:color-mix(in srgb,var(--orange) 65%,var(--text-1));font:550 12px/1.5 var(--font)}
+.scr .sm-edge-pill.returned{border-color:color-mix(in srgb,var(--orange) 55%,transparent);background:color-mix(in srgb,var(--orange) 10%,var(--bg-2));padding:2px 10px}
+.scr .folded .sm-edge-pill.returned{font-size:11px;padding:0 6px}
+.sm-route-caption .sm-back-note{color:color-mix(in srgb,var(--orange) 65%,var(--text-1))}
 </style>
 </head>
 <body>
@@ -1968,6 +2180,11 @@ function connChip() {
 
 // ============ 数据 ============
 function ingest(s) {
+  if ((FLOAT || TASK) && s.archived) {
+    S.sessions.delete(s.id);
+    S.open.delete(s.id);
+    return;
+  }
   const prev = S.sessions.get(s.id);
   S.sessions.set(s.id, s);
   if (!prev || !S.ready) return;
@@ -2021,7 +2238,7 @@ async function connect() {
   }
   // Subscribe before the first snapshot. The same barrier is needed when
   // EventSource reconnects after a gap or a slow subscriber is dropped.
-  const es = new EventSource('/api/stream');
+  const es = new EventSource(S.floatStream ? '/api/stream?float=' + encodeURIComponent(S.floatStream) : '/api/stream');
   es.addEventListener('hello', () => { reload(); });
   const listen = (kind, apply) => es.addEventListener(kind, e => {
     if (!pendingSnapshot) { apply(e); return; }
@@ -2059,7 +2276,8 @@ async function reload() {
   clearTimeout(snapshotRetry);
   const backlog = pendingSnapshot = [];
   try {
-    const [ss, ns, act] = await Promise.all([fetch('/api/sessions?archived=1').then(r => r.json()), fetch('/api/notices').then(r => r.json()),
+    const sessionsURL = FLOAT || TASK ? '/api/sessions' : SCREEN ? '/api/sessions?archived=1&view=screen' : '/api/sessions?archived=1';
+    const [ss, ns, act] = await Promise.all([fetch(sessionsURL).then(r => r.json()), fetch('/api/notices').then(r => r.json()),
       fetch('/api/activity').then(r => r.json()).catch(() => ({}))]);
     if (pendingSnapshot !== backlog) return;
     S.activity = act;
@@ -4188,6 +4406,16 @@ function cvArrangeLayout(nodes, vw, direction = CV.direction) {
     return meta ? { ...meta, ...n } : n;
   });
   if (api && enriched.some(n => n.nodeType === 'state')) {
+    if (CV.fold && direction === 'horizontal') {
+      const width = Math.max(...enriched.map(n => n.w)), height = Math.max(...enriched.map(n => n.h));
+      const result = new Map();
+      enriched.forEach((n,i) => {
+        const row = Math.floor(i / CV.fold), offset = i % CV.fold;
+        const col = row % 2 ? CV.fold - 1 - offset : offset;
+        result.set(n.id, {x:col * (width + 34), y:row * (height + 27)});
+      });
+      return result;
+    }
     return api.layoutStateMachineGraph(enriched, direction, new Map(enriched.map(n => [n.id, { w: n.w, h: n.h }])));
   }
   if (direction === 'vertical') {
@@ -4366,8 +4594,9 @@ function cvRootId(node, nodes = CV.nodes) {
 }
 function cvViewport() {
   const s = cvStageRect(), detail = document.querySelector('.cv-detail'), hud = document.querySelector('.cv-hud');
-  const right = detail ? detail.offsetWidth + 28 : 16, bottom = hud ? hud.offsetHeight + 28 : 16;
-  return { x: s.left + 16, y: s.top + 16, w: Math.max(160, s.width - 16 - right), h: Math.max(160, s.height - 16 - bottom) };
+  const right = detail ? detail.offsetWidth + 28 : 16, bottom = hud ? (CV.expandedPlan ? Math.min(74, hud.offsetHeight) : hud.offsetHeight) + 28 : 16;
+  const top = (document.querySelector('.sm-focus')?.offsetHeight || 0) + 16;
+  return { x: s.left + 16, y: s.top + top, w: Math.max(160, s.width - 16 - right), h: Math.max(160, s.height - top - bottom) };
 }
 // 缩略图与主画布共用坐标；当前视口指可阅读安全区，连同离屏节点一起纳入地图范围。
 function cvMapGeometry(rects, view, area) {
@@ -4413,7 +4642,7 @@ function cvMapUpdate() {
   const svg = map.querySelector('svg'), nodes = map.querySelector('.cv-map-nodes'), frame = map.querySelector('.cv-map-view');
   svg.setAttribute('viewBox', `${b.x} ${b.y} ${b.w} ${b.h}`);
   // 平移缩放只更新视口框；节点尺寸/选择变化才更新这组轻量矩形，不触发页面 morph。
-  const markup = rects.map(r => `<rect class="cv-map-node${cvRootId(CV.nodes.get(r.id)) === CV.focusSid ? ' selected' : ''}" data-map-node="${esc(r.id)}" x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" rx="12"/>`).join('');
+  const markup = rects.map(r => `<rect class="cv-map-node${CV.nodes.get(r.id)?.isCurrent ? ' current' : cvRootId(CV.nodes.get(r.id)) === CV.focusSid ? ' selected' : ''}" data-map-node="${esc(r.id)}" x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" rx="12"/>`).join('');
   if (nodes.getAttribute('data-geometry') !== markup) { nodes.innerHTML = markup; nodes.setAttribute('data-geometry', markup); }
   for (const [key, value] of Object.entries({ x: viewport.x, y: viewport.y, width: viewport.w, height: viewport.h })) frame.setAttribute(key, value);
 }
@@ -4460,6 +4689,7 @@ function cvFitView(anim) {
   const area = cvViewport();
   const els = [...document.querySelectorAll('.cv-world>.cv-card')].filter(el => CV.nodes.has(el.dataset.cvid));
   let selected = els;
+  let wholeMachine = false;
   let target;
   if (!CV.overview) {
     const family = [...CV.nodes.values()].filter(n => cvRootId(n) === CV.focusSid);
@@ -4469,15 +4699,40 @@ function cvFitView(anim) {
     const path = new Set(); let at = target;
     while (at && !path.has(at.id)) { path.add(at.id); at = CV.nodes.get(at.parentId || at.ownerId); }
     selected = els.filter(el => path.has(el.dataset.cvid));
-    if (!CV.focusOwner && !CV.pendingWait && !CV.autoTarget && CV.direction !== 'vertical') {
+    const machine = family.some(n => n.nodeType === 'state');
+    const current = family.find(n => n.isCurrent && n.ownerId === CV.focusSid);
+    if (current && CV.expandedPlan && current.session?.stateMachine?.source !== 'explicit' && els.some(el=>el.dataset.cvid === current.id) && CV.direction === 'horizontal' && (!owner || owner.id === current.id || owner.id === CV.focusSid || owner.ownerId === CV.focusSid)) {
+      const idx = family.indexOf(current);
+      const back = CV.edges.find(e=>e.observed && e.sessionId===current.ownerId);
+      const origin = back && family.findIndex(n=>n.id===back.fromId);
+      const start = Math.max(0,idx - (back?.toId === current.id && origin === idx+2 ? 0 : 1));
+      const near = new Set(family.slice(start,start+3).map(n => n.id));
+      selected = els.filter(el => near.has(el.dataset.cvid));
+      wholeMachine = true;
+      if (area.w < 900) selected = els.filter(el => el.dataset.cvid === current.id);
+    } else if (machine || (!CV.focusOwner && !CV.pendingWait && !CV.autoTarget && CV.direction !== 'vertical')) {
       const famIds = new Set(family.map(n => n.id));
       const famEls = els.filter(el => famIds.has(el.dataset.cvid));
       const famRects = famEls.map(el => { const p = CV.pos.get(el.dataset.cvid); return p && { ...p, w: el.offsetWidth, h: el.offsetHeight }; }).filter(Boolean);
-      if (famRects.length > 1 && cvFit(famRects, area.w, area.h, 0, 24).z >= 0.78) selected = famEls;
+      if (famRects.length > 1 && cvFit(famRects, area.w, area.h, 0, 24).z >= (machine ? 0.70 : 0.78)) {
+        selected = famEls;
+        wholeMachine = machine;
+      }
     }
   }
   const rects = selected.map(el => { const p = CV.pos.get(el.dataset.cvid); return p && { ...p, w: el.offsetWidth, h: el.offsetHeight }; }).filter(Boolean);
   if (!rects.length) return;
+  // Include the actual routed label in the bounds. A high branch can already
+  // provide enough headroom, so a blanket margin would shrink the whole graph.
+  const boxes = new Map(selected.map(el => {
+    const p = CV.pos.get(el.dataset.cvid);
+    return [el.dataset.cvid, p && {...p,w:el.offsetWidth,h:el.offsetHeight}];
+  }).filter(([,box])=>box));
+  for (const edge of CV.edges) {
+    if (!edge.observed || edge.selfLoop || !boxes.has(edge.fromId) || !boxes.has(edge.toId)) continue;
+    const {lx,ly} = cvReturnEdge(boxes.get(edge.fromId),boxes.get(edge.toId),boxes,edge);
+    rects.push({x:lx-48,y:ly-15,w:96,h:30});
+  }
   const fit = cvFit(rects, area.w, area.h, 0, 24);
   // CSS transition 自带从当前可见帧重定向；距离也从这一帧算，不从上次尚未到达的终点算。
   const world = document.querySelector('.cv-world');
@@ -4485,8 +4740,8 @@ function cvFitView(anim) {
   const from = matrix ? { x: matrix.m41 + (CV.sx || 0), y: matrix.m42 + (CV.sy || 0), z: matrix.a } : CV.view;
   CV.view = { x: fit.x + area.x, y: fit.y + area.y, z: fit.z };
   // 横向流程往右长：当前路径放得下时靠左对齐，右边留给后面的模块，不再居中后把右侧的子流程挤出面板。
-  if (!CV.overview && CV.direction !== 'vertical') CV.view.x = area.x + 24 - Math.min(...rects.map(r => r.x)) * CV.view.z;
-  if (!CV.overview && CV.view.z < 1) {
+  if (!CV.overview && !wholeMachine && CV.direction !== 'vertical') CV.view.x = area.x + 24 - Math.min(...rects.map(r => r.x)) * CV.view.z;
+  if (!CV.overview && !wholeMachine && CV.view.z < 1) {
     const directEl = selected.find(e => e.dataset.cvid === target?.id);
     const pTarget = directEl ? target : (CV.nodes.get(target?.ownerId) || selected.map(e => CV.nodes.get(e.dataset.cvid)).find(Boolean));
     const elTarget = directEl || selected.find(e => e.dataset.cvid === pTarget?.id) || selected[0];
@@ -4494,7 +4749,7 @@ function cvFitView(anim) {
     CV.view.z = 1;
     if (elTarget && p) {
       CV.view.x = area.x + (area.w - elTarget.offsetWidth) / 2 - p.x;
-      CV.view.y = (CV.direction === 'vertical' ? Math.max(area.y + 24, area.y + area.h - 24 - elTarget.offsetHeight) : area.y + 24) - p.y;
+      CV.view.y = (CV.direction === 'vertical' ? Math.max(area.y + 24, area.y + area.h - 24 - elTarget.offsetHeight) : area.y + Math.max(24, (area.h - elTarget.offsetHeight) / 2)) - p.y;
     }
   }
   // 镜头时长按屏幕上移动的距离算：近处 320ms，跨任务的远跳最长 760ms。
@@ -4519,6 +4774,7 @@ function cvHeaderVisible(el) {
 }
 function cvRevealPending() {
   CV.revealT = 0;
+  if (CV.inJourney) return;
   for (const id of CV.pendingReveal) if (!CV.nodes.has(id) || cvRootId(CV.nodes.get(id)) !== CV.focusSid) CV.pendingReveal.delete(id);
   if ((!CV.pendingReveal.size && !CV.needsArrange && !CV.needsFocus) || document.hidden || !cvFollowing() || CV.overview && !CV.needsArrange) return;
   const delay = 1200 - (Date.now() - CV.userAt);
@@ -4707,7 +4963,11 @@ function cvLayout() {
     el.style.top = p.y + 'px';
     el.style.visibility = '';
   };
-  if ((!rects.size || (fresh.length > 0 && fresh.some(el => CV.nodes.get(el.dataset.cvid)?.nodeType === 'state'))) && !CV.drag && els.size > 1) {
+  const foldedLayout = CV.fold ? CV.fold + ':' + CV.focusSid + ':' + els.size :
+    CV.expandedPlan ? 'plan:' + CV.direction + ':' + [...CV.nodes.values()].filter(n=>n.isCurrent).map(n=>n.id).join(',') : '';
+  const reflow = foldedLayout !== (CV.foldedLayout || '') && !CV.drag && (CV.overview || !CV.view || cvFollowing() || !!CV.foldedLayout && !CV.foldedLayout.startsWith('plan:'));
+  if (reflow) CV.foldedLayout = foldedLayout;
+  if ((reflow || !rects.size || (fresh.length > 0 && fresh.some(el => CV.nodes.get(el.dataset.cvid)?.nodeType === 'state'))) && !CV.drag && els.size > 1) {
     // 首次排布、版本迁移、或会话新增状态节点时按有向图泳道整齐排布。
     const arranged = [...els.values()];
     const pos = cvArrangeLayout(arranged.map(el => ({ id: el.dataset.cvid, parentId: parentOf(el), w: el.offsetWidth, h: el.offsetHeight })), innerWidth);
@@ -4760,7 +5020,7 @@ function cvLayout() {
   CV.migrateLayout = false;
   if (fresh.length) cvSave();
   if (changed.length) cvSave();
-  if (!CV.view || migrating && CV.follow) cvFitView(false);
+  if (!CV.view || (reflow || migrating) && (CV.overview || cvFollowing())) cvFitView(false);
   cvWatch(world);
   cvEdges();
 }
@@ -4790,6 +5050,9 @@ function cvEdges() {
     arrowPath.setAttribute('fill', 'currentColor');
     marker.append(arrowPath);
     defs.append(marker);
+    const backMarker = marker.cloneNode(true);
+    backMarker.setAttribute('id','sm-return-arrow');
+    defs.append(backMarker);
     svg.append(defs);
     world.prepend(svg);
   }
@@ -4823,13 +5086,25 @@ function cvEdges() {
       svg.append(edge);
     }
     existing.delete(spec.id);
-    edge.classList.toggle('live', !!spec.active);
+    const linear = CV.nodes.get(spec.sessionId)?.stateMachine?.source === 'derived';
+    const src = CV.nodes.get(spec.fromId), dst = CV.nodes.get(spec.toId);
+    const completed = n => n?.items?.length && n.items.every(it => it.status === 'done' || it.status === 'skipped');
+    const entered = linear && (spec.kind === 'entry' || completed(src)) && (dst?.isCurrent || completed(dst));
+    edge.classList.toggle('live', !!spec.active && S.conn !== 'lost' && !isWaiting(src?.session || {}) && !src?.items?.some(it => it.status === 'blocked'));
+    edge.classList.toggle('returned', !!spec.observed);
+    const marker = spec.observed ? 'url(#sm-return-arrow)' : 'url(#sm-arrow)';
+    if (edge.firstElementChild.getAttribute('marker-end') !== marker) edge.firstElementChild.setAttribute('marker-end',marker);
+    edge.classList.toggle('completed', !!entered);
+    edge.classList.toggle('recent', !!spec.recent);
     edge.classList.toggle('traversed', !!spec.traversed);
     edge.classList.toggle('back', !!spec.backEdge);
     edge.classList.toggle('entry', spec.kind === 'entry');
-    const geom = api ? api.stateEdgeGeometry(fromRect, toRect, { backEdge: spec.backEdge, selfLoop: spec.selfLoop, direction: CV.direction }) : { d: cvEdgePath(fromRect, toRect), lx: 0, ly: 0 };
+    const geom = spec.observed && !spec.selfLoop ? cvReturnEdge(fromRect,toRect,rects,spec) :
+      CV.fold ? cvFoldEdge(fromRect, toRect) : api ? api.stateEdgeGeometry(fromRect, toRect, { backEdge: spec.backEdge, selfLoop: spec.selfLoop, direction: CV.direction }) : { d: cvEdgePath(fromRect, toRect), lx: 0, ly: 0 };
     for (const path of edge.children) if (path.getAttribute('d') !== geom.d) path.setAttribute('d', geom.d);
-    if (spec.event) labelSpecs.push({ id: spec.id, event: spec.event, lx: geom.lx, ly: geom.ly, live: !!spec.active, traversed: !!spec.traversed });
+    if (spec.observed || spec.event && !CV.fold) labelSpecs.push({ id: spec.id,
+      event: spec.observed ? cvReturnLabel(spec) : spec.event, returned:!!spec.observed,
+      lx: geom.lx, ly: geom.ly, live: !!spec.active, traversed: !!spec.traversed });
   }
   for (const edge of existing.values()) edge.remove();
 
@@ -4841,7 +5116,7 @@ function cvEdges() {
     svg.after(labelsEl);
   }
   if (labelsEl) {
-    const labelsHtml = labelSpecs.map(l => `<span class="sm-edge-pill${l.live ? ' live' : l.traversed ? ' traversed' : ''}" style="left:${Math.round(l.lx)}px;top:${Math.round(l.ly)}px">${esc(l.event)}</span>`).join('');
+    const labelsHtml = labelSpecs.map(l => `<span class="sm-edge-pill${l.returned ? ' returned' : l.live ? ' live' : l.traversed ? ' traversed' : ''}" style="left:${Math.round(l.lx)}px;top:${Math.round(l.ly)}px">${esc(l.event)}</span>`).join('');
     if ((labelsEl.dataset ||= {}).html !== labelsHtml) { labelsEl.innerHTML = labelsHtml; labelsEl.dataset.html = labelsHtml; }
   }
 }
@@ -4849,14 +5124,14 @@ function cvEdges() {
 // 只标真实执行节点（当前状态机状态或真实执行叶）；父卡不重复绕光。离场卡也清理，避免 done 后留下残光。
 function cvExecutionBeams() {
   const active = new Set();
-  if (!RM.matches && !document.hidden && !S.hostHidden) {
+  if (!RM.matches && !document.hidden && !S.hostHidden && S.conn !== 'lost') {
     const allNodes = [...CV.nodes.values()];
     for (const node of allNodes) {
       const owner = node.ownerId ? (S.sessions.get(node.ownerId) || node.session) : node;
       if (owner?.status !== 'running' || isDormant(owner)) continue;
       if (allNodes.some(child => !child.ownerId && child.parentId === owner.id && ['running', 'planning'].includes(child.status))) continue;
       if (node.nodeType === 'state') {
-        if (node.isCurrent) active.add(node.id);
+        if (node.isCurrent && !node.items?.some(it => it.status === 'blocked')) active.add(node.id);
         continue;
       }
       if (!(node.items || []).some(it => it.status === 'doing')) continue;
@@ -4963,6 +5238,144 @@ function cvDetailHtml() {
     ${CV.detail.children ? '' : `<div class="cv-result-summary">${cvResultSummary(all)}<br>完成步骤与验证结果分别统计；未填写结果的步骤不计为通过。</div><div class="cv-detail-tools">${[['all','全部'],['current','当前'],['result','结果']].map(([key,label]) => `<button data-cv="detail-filter" data-filter="${key}" aria-pressed="${CV.detailFilter === key}">${label}</button>`).join('')}</div>`}
     <div class="cv-detail-body">${children.length ? children.map(s => `<div class="cv-detail-item"><button class="cleanup-title" data-cv="details" data-owner-id="${esc(s.id)}">${esc(s.title)}</button><p>${esc(STATUS[s.status] || s.status)} · ${esc(firstLine(s.statusNote || (s.items || []).find(it => it.status === 'doing')?.text || ''))}</p></div>`).join('') : `${owner?.statusNote && node.nodeType !== 'state' ? `<div class="cv-detail-item"><b>${esc(STATUS[owner.status] || owner.status)}</b><pre>${esc(owner.statusNote)}</pre></div>` : ''}${items.map(it => `<details class="cv-detail-item" data-item-id="${esc(it.id)}"${it.status === 'doing' || it.status === 'blocked' ? ' open' : ''}><summary>${esc(it.text)}<span class="cv-result ${esc(it.status === 'skipped' ? 'unverified' : it.result || '')}">${esc(it.status === 'skipped' ? '已跳过' : resultLabel[it.result] || ({done:'已完成',skipped:'已跳过',doing:'进行中',blocked:'等依赖',todo:'待执行'})[it.status] || it.status)}</span></summary>${it.note ? `<p>记录</p><pre>${esc(it.note)}</pre>` : ''}${it.evidence ? `<p>证据</p><pre>${esc(it.evidence)}</pre>` : ''}${it.resultHistory?.length ? `<details class="cv-result-history"><summary>结果记录 ${it.resultHistory.length}</summary>${it.resultHistory.map(report => `<section><p>${esc(new Date(report.at).toLocaleString())} · ${esc(resultLabel[report.result] || report.result)}</p>${report.note ? `<pre>${esc(report.note)}</pre>` : ''}${report.evidence ? `<pre>${esc(report.evidence)}</pre>` : ''}</section>`).join('')}</details>` : ''}${!it.note && !it.evidence && !it.resultHistory?.length ? '<p class="t4">暂无补充记录。</p>' : ''}</details>`).join('')}${!items.length ? `<p class="t4">${tr('无匹配步骤。')}</p>` : ''}`}${historyRows.length ? `<section class="sm-history"><h3>${tr('迁移时间线')}</h3><ul>${historyRows.map(h => `<li><time class="num">${new Date(h.at).toTimeString().slice(0, 8)}</time><code>${esc(h.event)}</code><span>${esc(h.from)} → ${esc(h.to)}${h.note ? ` · ${esc(h.note)}` : ''}</span></li>`).join('')}</ul></section>` : ''}</div></aside>`;
 }
+// A phase is a contiguous run in plan order. Returning to a previous group
+// creates a new stop, so the intervening work and its results stay visible.
+function cvPhases(task) {
+  const phases = [];
+  const items = task.items || [];
+  const sm = task.stateMachine;
+  const states = new Map((sm?.states || []).map(s => [s.id,s]));
+  const explicit = sm?.source === 'explicit';
+  const grouped = items.some(it => it.group);
+  for (const [i, it] of items.entries()) {
+    const name = (explicit && states.get(it.stateId)?.label) || it.group || (grouped ? tr('未分组') : tr('步骤') + ' ' + (1 + 5 * Math.floor(i / 5)) + '–' + Math.min(items.length, 5 + 5 * Math.floor(i / 5)));
+    if (!i || name !== phases.at(-1).name || (explicit && it.stateId !== items[i-1].stateId)) phases.push({ name, key: it.id || String(i), start: i, items: [] });
+    phases.at(-1).items.push(it);
+  }
+  const current = (explicit && items.find(it => it.stateId === sm.current && it.status === 'doing')) ||
+    (explicit && items.find(it => it.stateId === sm.current)) || items.find(it => it.status === 'doing') || items.find(it => it.status === 'blocked') ||
+    (!isEnded(task) && items.find(it => it.status === 'todo')) ||
+    items.reduce((latest, it) => (it.updatedAt || 0) >= (latest?.updatedAt || 0) ? it : latest, null);
+  return { phases, current, focus: phases.find(p => p.items.includes(current)), states };
+}
+function cvTrace(task, states, phases) {
+  const history = task.stateMachine.history;
+  const targets = new Map();
+  for (const phase of phases) for (const it of phase.items) if (it.stateId) targets.set(it.stateId, phase.key);
+  return `<div class="jr-trace-note">仅显示有记录的迁移，最近一次在上方。</div>` + history.slice().reverse().map(move => {
+    const from = states.get(move.from), to = states.get(move.to);
+    const terminal = s => ['terminal','error'].includes(s?.kind);
+    const reopen = terminal(from) && to && !terminal(to);
+    const key = targets.get(move.to) || (terminal(to) && targets.get(move.from));
+    const tag = key ? 'button' : 'div';
+    const when = new Date(move.at);
+    const date = move.at ? when.toLocaleString() : '';
+    const time = move.at ? when.toTimeString().slice(0,8) : '—';
+    return `<${tag} class="jr-trace" ${reopen ? 'data-reopen' : ''} ${key ? `data-cv="phase" data-phase="${esc(key)}" data-owner-id="${esc(task.id)}"` : ''}>
+      <time title="${esc(date)}">${time}</time>
+      <span>${esc(from?.label || move.from || tr('开始'))}<i>→</i><b>${esc(to?.label || move.to)}</b>
+      ${move.event && move.trigger !== 'derived' ? `<small>${esc(move.event)}</small>` : ''}</span>
+      <em>${reopen ? tr('重新开始') : ''}${key ? ' ↗' : ''}</em>
+    </${tag}>`;
+  }).join('');
+}
+function cvJourney(task) {
+  const { phases, current, focus, states } = cvPhases(task);
+  const moves = task.stateMachine?.history?.length || 0;
+  const trace = moves && (CV.trace === task.id || (!phases.length && CV.trace !== false));
+  const picked = phases.find(p => p.key === CV.phase && task.id === CV.phaseTask) || focus;
+  const at = phases.indexOf(picked);
+  const proof = !trace && CV.proof === task.id;
+  const items = task.items || [];
+  const count = test => items.filter(test).length;
+  const passed = count(it => it.result === 'passed' && it.status !== 'skipped');
+  const failed = count(it => it.result === 'failed' && it.status !== 'skipped');
+  const skip = count(it => it.status === 'skipped');
+  const done = count(it => it.status === 'done');
+  const percent = items.length ? Math.round(100 * done / items.length) : 0;
+  const finishedTask = isEnded(task);
+  const state = states.get(task.stateMachine?.current);
+  const lead = finishedTask ? task.summary || current?.note : isWaiting(task) ? task.statusNote || current?.text : current?.text || state?.label;
+  const num = n => String(n).padStart(2,'0');
+  const tone = it => it.status === 'skipped' ? 'skipped' : it.result === 'failed' ? 'failed' : it.status;
+  const label = it => it.status === 'skipped' ? '跳过' :
+    ({ passed:'验证通过',failed:'验证失败',unknown:'结果未知',unverified:'未验证' })[it.result] ||
+    ({ done:'已完成',doing:'进行中',blocked:'受阻',todo:'待办' })[it.status] || it.status;
+  const detailItems = proof ? items : picked?.items || [];
+  const detail = detailItems.map((it,i) => proof && (!it.result || it.status === 'skipped') ? '' : `<article class="jr-step ${esc(tone(it))}" data-key="step-${esc(it.id)}" ${it === current ? 'data-latest' : ''}>
+    <div class="jr-meta"><span>步骤 ${num((proof ? 0 : picked.start) + i + 1)}</span><strong>${esc(tr(label(it)))}</strong>
+    ${it.spentMs > 0 ? `<time>${esc(short(it.spentMs))}</time>` : ''}</div>
+    <h4>${esc(it.text)}</h4>
+    ${it.note ? `<p>${esc(it.note)}</p>` : ''}
+    ${it.evidence ? `<pre>${esc(it.evidence)}</pre>` : ''}
+    </article>`).join('');
+  const nav = (p,prev) => p ? `<button data-cv="phase" data-owner-id="${esc(task.id)}" data-phase="${esc(p.key)}">${prev ? '← ' : ''}${esc(p.name)}${prev ? '' : ' →'}</button>` : '<span></span>';
+  return `<section class="journey" data-key="journey-${esc(task.id)}" aria-label="任务历程" ${isWaiting(task) || failed || task.status === 'failed' ? 'data-alert' : ''}>
+    <div class="jr-summary">
+      <div class="jr-heading"><div class="jr-kicker"><i></i>${CV.read ? '只读回看 · ' : ''}${esc(STATUS[task.status] || task.status)} · ${esc(task.agent)} · ${esc(short(elapsed(task)))}</div>
+      <h2 title="${esc(task.title)}">${esc(task.title)}</h2><p>${esc(lead || task.goal || '')}</p></div>
+      <div class="jr-count"><b class="num">${done}<small> / ${items.length}</small></b><span>步已完成${skip ? ' · 跳过 ' + skip : ''}</span></div>
+      <div class="jr-count"><b class="num">${passed}</b><span>验证通过${failed ? ' · 失败 ' + failed : ''}</span></div>
+      <div class="jr-ring" title="已完成步骤占比" style="--pct:${percent}%"><b class="num">${items.length ? percent+'%' : '—'}</b></div>
+    </div>
+    <div class="jr-body">
+      <div class="jr-plan"><div class="jr-head"><h3>任务历程</h3><span>${phases.length} 个阶段</span>
+      ${moves ? `<button data-cv="trace" data-owner-id="${esc(task.id)}" aria-pressed="${!!trace}">状态轨迹 · ${moves}</button>` : ''}
+      ${items.some(it => it.result && it.status !== 'skipped') ? `<button class="jr-confirm" data-cv="proof" data-owner-id="${esc(task.id)}" aria-pressed="${proof}"><i></i>验证记录</button>` : ''}
+      ${focus ? `<button data-cv="journey-latest">${finishedTask ? '最后更新' : '跟随当前'} ↗</button>` : ''}</div>
+      <div class="jr-grid">${phases.map((p,i) => {
+        const n = { done:p.items.filter(it => it.status === 'done').length, total:p.items.length };
+        return `<button class="jr-phase" data-key="phase-${esc(p.key)}" data-cv="phase" data-phase="${esc(p.key)}" data-owner-id="${esc(task.id)}" aria-pressed="${!trace && !proof && p === picked}" ${!finishedTask && focus === p ? 'data-current' : ''} title="${esc(p.name)}">
+          <span class="jr-no num">${num(i+1)}</span><b>${esc(p.name)}</b><small class="num">${n.done}/${n.total}</small>
+          <span class="jr-track">${p.items.map(it => `<i title="${esc(it.text + ' · ' + label(it))}" class="${it.status === 'done' && it.result === 'passed' ? 'pass' : esc(tone(it))}"></i>`).join('')}</span>
+        </button>`;
+      }).join('')}</div></div>
+      <section class="jr-inspect"><div class="jr-head"><span>${!trace && !proof && picked ? num(at+1) : ''}</span><h3>${trace ? '状态轨迹' : proof ? '验证记录' : esc(picked?.name || tr('任务记录'))}</h3></div>
+        <div class="jr-steps" data-key="details-${trace ? 'trace' : proof ? 'proof' : esc(picked?.key)}">${trace ? cvTrace(task,states,phases) : detail || esc(task.summary || task.goal || tr('暂无步骤'))}</div>
+        ${!trace && !proof && phases.length > 1 ? `<nav class="jr-nav">${nav(phases[at-1],true)}${nav(phases[at+1],false)}</nav>` : ''}
+      </section>
+    </div>
+  </section>`;
+}
+async function cvReadHistory(sid) {
+  const read = CV.read = { sid };
+  CV.trace = '';
+  CV.proof = '';
+  CV.archivedOpen = CV.tasksOpen = false;
+  CV.phase = '';
+  schedule();
+  try {
+    const res = await fetch('/api/sessions/' + encodeURIComponent(sid));
+    if (!res.ok) throw new Error();
+    read.task = await res.json();
+  } catch { read.error = true; }
+  if (CV.read === read) schedule();
+}
+function cvJourneyClick(b) {
+  const action = b.dataset.cv;
+  if (action === 'trace' || action === 'proof') {
+    const open = CV[action] !== b.dataset.ownerId;
+    CV.trace = CV.proof = '';
+    CV[action] = open ? b.dataset.ownerId : false;
+    CV.lastPhase = '';
+    schedule();
+    return true;
+  }
+  if (action === 'read') { cvReadHistory(b.dataset.ownerId); return true; }
+  if (action === 'read-close') CV.read = null;
+  else if (action === 'phase') { CV.phase = b.dataset.phase; CV.phaseTask = b.dataset.ownerId; }
+  else if (action === 'journey-latest') CV.phase = '';
+  else if (action === 'journey-toggle') {
+    CV.journeyChoice = { sid:b.dataset.ownerId, open:!CV.inJourney };
+    CV.phase = ''; CV.detail = null; CV.overview = false;
+    CV.needsFocus = true;
+  } else return false;
+  CV.trace = '';
+  CV.proof = '';
+  CV.lastPhase = '';
+  schedule();
+  return true;
+}
 function startScreen() {
   const html = document.documentElement;
   html.dataset.scr = '';
@@ -4982,12 +5395,14 @@ function startScreen() {
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape') {
       if (CV.tasksOpen || CV.archivedOpen) { CV.tasksOpen = false; CV.archivedOpen = false; schedule(); }
+      else if (CV.read) { CV.read = null; schedule(); }
       else if (CV.more) { cvCloseMore(); requestAnimationFrame(() => document.querySelector('[data-cv="more"]')?.focus()); }
       else if (CV.mapDrag) end();
       else if (CV.detail) { CV.detail = null; cvPauseFollow(); schedule(); }
       else window.tickScreenClose?.();
       e.preventDefault(); e.stopPropagation(); return;
     }
+    if (CV.read) return;
     if (e.target.closest?.('.cv-minimap') && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) {
       if (!CV.view) return;
       e.preventDefault(); touch(); stopFollow(); interruptCamera();
@@ -5021,7 +5436,7 @@ function startScreen() {
   // 拖动：按在卡片上拖 = 移动这张卡；按在空白处（或中键）拖 = 平移画布。移动不到 4px 当点击
   let g = null, suppress = false;
   document.addEventListener('pointerdown', e => {
-    if ((CV.tasksOpen || CV.archivedOpen) && !e.target.closest?.('.cv-pop, .cv-task-pill, .cv-archive-pill')) {
+    if ((CV.tasksOpen || CV.archivedOpen) && !e.target.closest?.('.cv-pop, .cv-task-pill, .cv-list-btn, .cv-archive-pill')) {
       CV.tasksOpen = false; CV.archivedOpen = false; schedule();
     }
     const map = e.target.closest?.('.cv-minimap');
@@ -5038,7 +5453,7 @@ function startScreen() {
       try { document.documentElement.setPointerCapture(e.pointerId); } catch { /* 指针已经抬起 */ }
       cvApply(false); cvSave(); return;
     }
-    if ((e.button !== 0 && e.button !== 1) || e.target.closest?.('.scr-h, .cv-hud, .cv-pop, .cv-recall-pill, .scr-idle, .cv-history, .cv-detail')) return;
+    if ((e.button !== 0 && e.button !== 1) || e.target.closest?.('.monitor, .sm-route, .journey, .scr-h, .cv-hud, .cv-pop, .cv-recall-pill, .scr-idle, .cv-history, .cv-detail')) return;
     interruptCamera();
     touch();
     CV.interacting = true;
@@ -5096,7 +5511,7 @@ function startScreen() {
   addEventListener('blur', end);
   document.addEventListener('click', e => { if (suppress) { e.stopPropagation(); e.preventDefault(); } }, true);
   document.addEventListener('wheel', e => {
-    if (e.target.closest?.('.scr-h, .cv-hud, .cv-pop, .cv-history, .cv-detail')) return;
+    if (e.target.closest?.('.monitor, .sm-route, .journey, .scr-h, .cv-hud, .cv-pop, .cv-history, .cv-detail')) return;
     e.preventDefault();
     if (!CV.view) return;
     touch();
@@ -5106,12 +5521,14 @@ function startScreen() {
     cvApply(false);
     cvSave();
   }, { passive: false });
-  document.addEventListener('dblclick', e => { if (!e.target.closest?.('.cv-card, .scr-h, .cv-hud, .cv-pop, .scr-idle, .cv-history, .cv-detail')) { touch(); cvFitCurrent(true); } });
+  document.addEventListener('dblclick', e => { if (!e.target.closest?.('.journey, .cv-card, .scr-h, .cv-hud, .cv-pop, .scr-idle, .cv-history, .cv-detail')) { touch(); cvFitCurrent(true); } });
   document.addEventListener('click', e => {
     const b = e.target.closest?.('[data-cv]');
     if (CV.more && (!e.target.closest?.('.cv-tools') || ['fit', 'follow', 'in', 'out', 'reset-zoom', 'overview', 'direction', 'arrange'].includes(b?.dataset.cv))) cvCloseMore();
     if (!b) return;
     touch();
+    if (cvJourneyClick(b)) return;
+    if (['root','wait','tasks-toggle','recall','cleanup'].includes(b.dataset.cv)) CV.read = null;
     if (b.dataset.cv === 'fit') cvFitCurrent(e.detail !== 0);
     else if (b.dataset.cv === 'root') { stopFollow(); CV.tasksOpen = false; cvFocusRoot(b.dataset.ownerId, e.detail !== 0); }
     else if (b.dataset.cv === 'tasks-toggle') { CV.archivedOpen = false; CV.tasksOpen = !CV.tasksOpen; schedule(); }
@@ -5187,12 +5604,133 @@ function startScreen() {
   // 窗口尺寸变了：跟随中就按新的可用区重新对准当前流程，不留半张卡在面板外。
   addEventListener('resize', () => { schedule(); if (cvFollowing() && !CV.overview) requestAnimationFrame(() => cvFitView(false)); });
 }
+// Only the service's linear projection may wrap. Branches keep their ranked lanes.
+function cvFoldColumns(count, width, height) {
+  let best = 2, scale = 0;
+  for (let cols = 2; cols <= Math.min(12,count); cols++) {
+    const fit = Math.min((width - 88) / (cols * 216 - 34),
+      Math.max(180, height - (height > 800 ? 400 : 350)) / (Math.ceil(count / cols) * 101 - 27));
+    if (fit > scale) { best = cols; scale = fit; }
+  }
+  return best;
+}
+function cvReturnLabel(edge) {
+  const action = tr(edge.observed.reason === 'reopen' ? '重新开始' : '退回');
+  return action + (edge.event ? ' · '+edge.event : '') + (edge.observed.count > 1 ? ' ×'+edge.observed.count : '');
+}
+// Route actual reverse moves above the tallest intervening card. In folded
+// overview, use the gutter between rows and the outer edge of the lane.
+function cvReturnEdge(a,b,rects,edge) {
+  const x = a.x+a.w/2, tx = b.x+b.w/2;
+  const lane = [...rects].filter(([id])=>CV.nodes.get(id)?.ownerId === edge.sessionId).map(([,r])=>r);
+  if (CV.direction === 'vertical') {
+    const y = a.y+a.h/2, ty = b.y+b.h/2, right = Math.max(...lane.map(r=>r.x+r.w))+36;
+    return { d:`M${a.x+a.w} ${y} H${right} V${ty} H${b.x+b.w+2}`, lx:right, ly:(y+ty)/2 };
+  }
+  if (CV.fold && a.y !== b.y) {
+    const side = Math.max(...lane.map(r=>r.x+r.w))+16;
+    const start = a.y-13, end = b.y-13;
+    return {d:`M${x} ${a.y} V${start} H${side} V${end} H${tx} V${b.y-2}`,lx:tx+44,ly:end};
+  }
+  const between = lane.filter(r=>r.x+r.w>=Math.min(x,tx) && r.x<=Math.max(x,tx));
+  const top = CV.fold ? a.y-13 : Math.min(a.y,b.y,...between.map(r=>r.y))-40;
+  const bend = CV.fold ? 6 : 16;
+  const dir = Math.sign(tx-x);
+  return {d:`M${x} ${a.y} V${top+bend} Q${x} ${top} ${x+dir*bend} ${top} H${tx-dir*bend} Q${tx} ${top} ${tx} ${top+bend} V${b.y-2}`,
+    lx:(x+tx)/2, ly:top};
+}
+function cvFoldEdge(a,b) {
+  const x = a.x + a.w/2, y = a.y + a.h/2, tx = b.x + b.w/2, ty = b.y + b.h/2;
+  const dx = tx-x, dy = ty-y;
+  const sx = Math.abs(dx) >= Math.abs(dy) ? Math.sign(dx) : 0;
+  const sy = sx ? 0 : Math.sign(dy);
+  return { d:`M${x+sx*a.w/2} ${y+sy*a.h/2} L${tx-sx*(b.w/2+2)} ${ty-sy*(b.h/2+2)}` };
+}
+function cvRouteBar(current, nodes) {
+  const task = current?.session;
+  const phases = current ? nodes.filter(n=>n.ownerId === current.ownerId && n.nodeType === 'state') : [];
+  const linear = task && CV.nodes.get(current.ownerId)?.stateMachine?.source === 'derived';
+  const recent = task?.stateMachine?.history?.at(-1);
+  const returned = task && CV.edges.find(edge=>edge.sessionId===task.id && edge.observed);
+  const backText = returned ? cvReturnLabel(returned)+'　'+CV.nodes.get(returned.fromId)?.title+' → '+CV.nodes.get(returned.toId)?.title : '';
+  const names = new Map(phases.map(n => [n.stateId,n.title]));
+  const latest = task?.items?.filter(it=>it.doneAt && it.status === 'done').sort((a,b)=>b.doneAt-a.doneAt)[0];
+  const text = recent && !linear ? [names.get(recent.from) || recent.from, recent.event, names.get(recent.to) || recent.to].filter(Boolean).join(' → ') :
+    latest ? latest.note || latest.text : task?.goal || '';
+  const stages = phases.filter(n=>n.kind !== 'terminal');
+  const bars = linear && stages.length <= 80 ? stages.map(n => {
+    const done = n.items.length && n.items.every(it=>it.status === 'done' || it.status === 'skipped');
+    const tone = n.isCurrent ? 'current' : n.items.some(it=>it.result === 'failed') ? 'failed' : done ? 'done' : '';
+    return `<button class="${tone}" data-cv="details" data-owner-id="${esc(n.id)}" aria-label="${esc(n.title)}" data-tip="${n.col+1} · ${esc(n.title)}"></button>`;
+  }).join('') : '';
+  return `<section class="sm-route">
+    <button class="jr-switch" data-cv="overview" aria-pressed="${CV.overview}">${CV.overview ? '返回当前' : '流程全图'}</button>
+    ${task ? `<div class="sm-route-body"><div class="sm-route-caption">
+      <b>${linear ? tr('阶段')+' '+(stages.indexOf(current)+1)+' / '+stages.length : tr('最近迁移')}</b>
+      <span class="${backText ? 'sm-back-note' : ''}" data-tip="${esc(backText || text)}">${esc(backText || text)}</span></div>
+      ${bars ? `<div class="sm-route-bars">${bars}</div>` : ''}</div>` : ''}
+  </section>`;
+}
+function cvMonitor(node, exits) {
+  const task = node.session;
+  const items = node.items || [];
+  const doing = items.find(it => it.status === 'doing');
+  const blocked = items.find(it => it.status === 'blocked');
+  const waiting = isWaiting(task) || (!doing && !!blocked);
+  const offline = S.conn === 'lost';
+  const quiet = isDormant(task) || task.status === 'paused';
+  const current = waiting && blocked ? blocked : doing || blocked || items.find(it => it.status === 'todo');
+  const linear = CV.nodes.get(node.ownerId)?.stateMachine?.source === 'derived';
+  const next = linear && items.slice(items.indexOf(current)+1).find(it => it.status === 'todo');
+  const step = current ? task.items.findIndex(it => it === current || (it.id && it.id === current.id)) + 1 : 0;
+  const action = (waiting && (task.statusNote || blocked?.note)) || current?.text || task.statusNote || node.state?.note || task.title;
+  const label = offline ? '连接中断' : quiet ? (task.status === 'paused' ? '待续' : '长时间未更新') :
+    waiting ? (task.status === 'waiting' ? '等待确认' : '受阻') : STATUS[task.status] || task.status;
+  const nextText = next?.text || exits.join('  /  ');
+  const stamp = task.updatedAt ? new Date(task.updatedAt).toTimeString().slice(0,8) : '—';
+  return `<div class="sm-focus monitor${offline || quiet || waiting ? ' attention' : ''}" aria-live="polite">
+    <div><small>${esc(tr(label))}${step ? '　' + step + ' / ' + task.items.length : ''}</small><b title="${esc(node.title)}">${esc(node.title)}</b></div>
+    <div><small>${tr(waiting ? '等待处理' : offline || quiet ? '上次进展' : '当前动作')}</small><strong title="${esc(action)}">${esc(action)}</strong></div>
+    <div><small>${tr(next ? '下一步' : exits.length > 1 ? '可转向' : '下一状态')}</small><strong title="${esc(nextText)}">${esc(nextText || tr('无后续状态'))}</strong></div>
+    <div><small>最后更新</small><time class="num">${stamp}</time></div>
+  </div>`;
+}
+function cvRuntimeItems(node,owner) {
+  const items = node.items, current = node.isCurrent;
+  let selected = items.findIndex(it => it.status === 'doing');
+  if (selected < 0) selected = items.findIndex(it => it.status === 'blocked');
+  if (selected < 0) selected = items.findIndex(it => it.status === 'todo');
+  const max = current ? 6 : 4;
+  const start = Math.max(0, Math.min(items.length-max, selected >= 0 ? selected-2 : node.isVisited ? items.length-max : 0));
+  const more = (n, label) => n > 0 ? `<button class="sm-extra" data-cv="details" data-owner-id="${esc(node.id)}">${label} ${n} 步 · 查看全部</button>` : '';
+  if (!current && items.length > max && items.every(it => it.status === 'done' || it.status === 'skipped') &&
+      !items.some(it => it.result === 'failed') && !CV.edges.some(e => e.fromId === node.id && CV.nodes.get(e.toId)?.isCurrent)) {
+    return more(items.length,'已折叠');
+  }
+  const rows = items.slice(start,start+max).map(it => {
+    const status = it.status === 'skipped' ? 'skipped' : it.result === 'failed' ? 'failed' : it.status;
+    const result = {passed:'通过',failed:'失败',unknown:'结果未知',unverified:'未验证'}[it.result];
+    const label = status === 'skipped' ? '跳过' : result || ({todo:'待办',done:'完成',doing:'进行中',blocked:'受阻'})[status] || status;
+    const active = status === 'doing' && it.startedAt && owner.status === 'running' && S.conn !== 'lost';
+    const ms = (it.spentMs || 0) + (active ? now()-it.startedAt : 0);
+    const time = ms > 0 ? (ms < MIN ? Math.floor(ms/1000)+'s' : short(ms)) : '';
+    const note = it.note || it.evidence;
+    return `<div class="sm-work ${esc(status)}" data-key="work-${esc(it.id)}" data-tip="${esc(label+' · '+it.text+(note ? '\n'+note : ''))}">
+      <i aria-label="${esc(label)}">${({done:'✓',blocked:'!',failed:'!',skipped:'–',doing:'▶'})[status] || ''}</i>
+      <div><span>${esc(it.text)}</span>${current && note ? `<small>${esc(note)}</small>` : ''}</div>
+      <aside>${result || status === 'skipped' || status === 'blocked' ? `<em>${esc(label)}</em>` : ''}
+      <time class="num"${active ? ` data-clock="item" data-sid="${esc(owner.id)}" data-iid="${esc(it.id)}"` : ''}>${esc(time || (status === 'todo' ? tr('待办') : ''))}</time></aside>
+    </div>`;
+  }).join('');
+  return `<div class="sm-worklist">${more(start,'已折叠前')}${rows}${more(items.length-start-max,'后续')}</div>`;
+}
 function cvStateNodeCard(node) {
   const owner = S.sessions.get(node.ownerId) || node.session || {};
   const kind = node.kind || 'normal';
-  const waiting = node.isCurrent && isWaiting(owner);
+  const waiting = node.isCurrent && (isWaiting(owner) || (node.items || []).some(it => it.status === 'blocked') && !(node.items || []).some(it => it.status === 'doing'));
   const bad = kind === 'error' && node.isCurrent || (owner.status === 'failed' && node.isCurrent) || (node.items || []).some(it => it.result === 'failed');
-  const ok = (kind === 'terminal' && node.isVisited) || (node.isVisited && !node.isCurrent);
+  const visited = node.isVisited && !(kind === 'terminal' && !node.isCurrent);
+  const ok = visited && !node.isCurrent;
   const tone = bad ? 'bad' : waiting ? 'wait' : ok ? 'ok' : node.isCurrent ? 'run' : 'dead';
   const kindLabel = tr({ initial: '起点', terminal: '终态', error: '异常', waiting: '等待', blocked: '受阻', active: '阶段' }[kind] || '阶段');
   const p = CV.pos.get(node.id), style = p ? `left:${p.x}px;top:${p.y}px;z-index:${CV.zi.get(node.id) || 1}` : 'left:0;top:0;visibility:hidden';
@@ -5200,15 +5738,22 @@ function cvStateNodeCard(node) {
   const doneCount = items.filter(it => it.status === 'done' || it.status === 'skipped').length;
   const step = items.find(it => it.status === 'doing') || items.find(it => it.status === 'blocked') || items.find(it => it.status === 'todo') || items[items.length - 1];
   const stepText = step && step.text !== node.title ? step.text : (step?.note || node.state?.note || node.state?.description || '');
-  const stateCls = `${node.isCurrent ? ' current' : node.isVisited ? ' visited' : ' future'}${kind === 'terminal' ? ' terminal' : kind === 'error' ? ' error' : ''}`;
+  const stateCls = `${node.isCurrent ? ' current' : visited ? ' visited' : ' future'}${kind === 'terminal' ? ' terminal' : kind === 'error' ? ' error' : ''}`;
+  const linear = CV.nodes.get(node.ownerId)?.stateMachine?.source === 'derived';
+  const inactive = node.isCurrent && (owner.status === 'paused' || isDormant(owner) || S.conn === 'lost');
+  const stateLabel = bad ? '异常' : inactive ? (S.conn === 'lost' ? '离线' : owner.status === 'paused' ? '待续' : '久未更新') : waiting ? (owner.status === 'waiting' ? '等确认' : '受阻') :
+    node.isCurrent ? '当前阶段' : linear && items.length && doneCount === items.length ?
+      (items.some(it => it.status === 'skipped') ? '含跳过' : '已完成') : visited ? '已到达' :
+      kind === 'terminal' ? '终点' : linear ? '待执行' : kindLabel;
   return `<article class="cv-card ${tone} sm-node${stateCls}${CV.drag === node.id ? ' drag' : ''}" data-key="cv-${esc(node.id)}" data-cvid="${esc(node.id)}" data-state-id="${esc(node.stateId || '')}" data-tip="${esc(node.title)}&#10;${tr('点击查看状态步骤与迁移历史')}" data-enter="fade" data-exit="fade" style="${style}">
     <button class="sm-node-head" data-cv="details" data-owner-id="${esc(node.id)}" aria-expanded="${CV.detail?.id === node.id}">
-      <span class="sm-kind">${esc(kindLabel)}</span>
+      ${linear ? `<span class="sm-order num">${String(node.col+1).padStart(2,'0')}</span>` : ''}
+      <span class="sm-kind">${esc(tr(stateLabel))}</span>
       ${items.length ? `<span class="sm-node-count num">${doneCount}/${items.length}</span>` : ''}
     </button>
     <div class="sm-node-label">${esc(node.title)}</div>
-    ${stepText ? `<div class="sm-node-step">${esc(stepText)}</div>` : ''}
-    <div class="sm-node-id">${esc(node.stateId || '')}${node.isCurrent && owner.statusNote ? ` · ${esc(firstLine(owner.statusNote))}` : ''}</div>
+    ${CV.expandedPlan && items.length ? cvRuntimeItems(node,owner) : stepText && !CV.fold ? `<div class="sm-node-step">${esc(stepText)}</div>` : ''}
+    ${CV.fold ? '' : `<div class="sm-node-id">${esc(node.stateId || '')}${node.isCurrent && owner.statusNote && !items.some(it=>it.note === owner.statusNote) ? ` · ${esc(firstLine(owner.statusNote))}` : ''}</div>`}
   </article>`;
 }
 function cvCard(s, live) {
@@ -5229,7 +5774,7 @@ function cvCard(s, live) {
       <span class="tile" style="background:${ag.color}">${esc(ag.mark)}</span>
       ${sicon(isDormant(s) ? 'dormant' : s.status, stLabel)}
       <span class="t2">${esc(stLabel)}</span>
-      ${sm ? `<span class="sm-badge${sm.source === 'explicit' ? ' explicit' : ''}">${tr(sm.source === 'explicit' ? '状态机契约' : '线性退化')}</span>` : ''}
+      ${sm ? `<span class="sm-badge${sm.source === 'explicit' ? ' explicit' : ''}">${tr(sm.source === 'explicit' ? '状态机契约' : '流程起点')}</span>` : ''}
     </div>
     <button class="sm-root-title" data-cv="details" data-owner-id="${esc(s.id)}">${esc(s.title)}</button>
     <div class="sm-root-foot num">
@@ -5265,27 +5810,33 @@ function cvVerifyStateMachines(nodes) {
 }
 function cvPopoverTasks(roots, focusedId) {
   return `<section class="cv-pop cv-tasks-pop" role="dialog" aria-label="${tr('任务')}">
-    <header class="cv-pop-h"><b>${tr('任务')}</b><span class="num">${roots.length}</span><small>${tr('快捷键 [ / ] 切换，T 展开列表')}</small></header>
+    <header class="cv-pop-h"><b>${tr('任务总览')}</b><span class="num">${roots.length}</span><small>${tr('快捷键 [ / ] 切换，T 展开列表')}</small></header>
     <div class="cv-pop-list">${roots.map(s => {
       const p = progress(s), pct = p.total ? Math.round(p.done / p.total * 100) : 0;
-      const wait = waitingForUser(s), bad = s.status === 'failed';
+      const wait = waitingForUser(s) || s.status === 'blocked';
+      const items = s.items || [];
+      const action = items.find(it => it.status === 'doing') || items.find(it => it.status === 'blocked') || items.find(it => it.status === 'todo');
       const curState = s.stateMachine?.states?.find(st => st.id === s.stateMachine.current)?.label || '';
-      return `<button class="cv-pop-row${wait ? ' wait' : ''}" data-cv="root" data-owner-id="${esc(s.id)}" aria-pressed="${s.id === focusedId}">
-        <svg class="cv-ring${wait ? ' wait' : bad ? ' bad' : ''}" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8"/><circle class="fg" cx="10" cy="10" r="8" pathLength="100" stroke-dasharray="${pct} 100"/></svg>
-        <span class="cv-pop-copy"><span class="cv-pop-title">${esc(s.title)}</span><span class="cv-pop-meta">${wait ? `<em>${tr('等你')}</em>` : ''}<span>${esc(STATUS[s.status] || s.status)}</span>${curState ? `<span>· ${esc(curState)}</span>` : ''}<span class="num">${p.done}/${p.total}</span></span></span>
+      const summary = [curState,action?.text !== curState && action?.text].filter(Boolean).join(' · ');
+      return `<button class="cv-pop-row${wait ? ' wait' : ''}" data-key="root-${esc(s.id)}" data-cv="root" data-owner-id="${esc(s.id)}" aria-pressed="${s.id === focusedId}" data-tip="${esc(s.title+'\n'+summary)}">
+        <span class="cv-pop-copy"><span class="cv-pop-title">${esc(s.title)}</span>
+          <span class="cv-pop-meta"><span>${esc(STATUS[s.status] || s.status)}</span><span>${esc(summary)}</span></span>
+          <span class="cv-list-progress"><i style="width:${pct}%"></i></span></span>
+        <span class="cv-list-count num"><b>${p.total ? pct+'%' : '—'}</b>${p.done}/${p.total}</span>
       </button>`;
     }).join('')}</div>
   </section>`;
 }
 function cvPopoverArchived(archivedRoots) {
-  return `<section class="cv-pop cv-archived-pop" role="dialog" aria-label="${tr('已归档')}">
-    <header class="cv-pop-h"><b>${tr('已归档')}</b><span class="num">${archivedRoots.length}</span><small>${tr('短周期自动归档已开启（3m / 15m）')}</small></header>
+  return `<section class="cv-pop cv-archived-pop" role="dialog" aria-label="${tr('历史')}">
+    <header class="cv-pop-h"><b>${tr('历史')}</b><span class="num">${archivedRoots.length}</span><small>${tr('回看保留原任务状态')}</small></header>
     <div class="cv-pop-list">${archivedRoots.length ? archivedRoots.map(s => {
-      const p = progress(s);
+      const p = s.archiveProgress || progress(s);
       return `<div class="cv-pop-row">
         ${sicon(s.status, STATUS[s.status] || s.status)}
         <span class="cv-pop-copy"><span class="cv-pop-title">${esc(s.title)}</span><span class="cv-pop-meta"><span>${esc(STATUS[s.status] || s.status)}</span><span class="num">${p.done}/${p.total}</span><span class="num">${short(now() - (s.updatedAt || s.createdAt || now()))}</span></span></span>
-        <button class="cv-recall-btn" data-cv="recall" data-owner-id="${esc(s.id)}">${tr('召回')}</button>
+        <button class="cv-recall-btn" data-cv="read" data-owner-id="${esc(s.id)}">${tr('回看')}</button>
+        ${s.archived ? `<button class="cv-recall-btn" data-cv="recall" data-owner-id="${esc(s.id)}">${tr('召回')}</button>` : ''}
       </div>`;
     }).join('') : `<p class="t4" style="padding:14px 12px;font-size:12px">${tr('暂无已归档会话。')}<br>${tr('有新进展或手动点召回即可自动恢复上屏。')}</p>`}</div>
   </section>`;
@@ -5301,11 +5852,18 @@ function renderScreen() {
   const nextNodes = new Map(nodes.map(n => [n.id, n]));
   const focusTopology = JSON.stringify(nodes.filter(n => cvRootId(n, nextNodes) === CV.focusSid).map(n => [n.id, n.parentId || '', n.ownerId || '', !!n.isCurrent, !n.ownerId && isWaiting(n), !!n.canvasContext]).sort((a, b) => a[0].localeCompare(b[0])));
   CV.topology = topology; CV.focusTopology = focusTopology;
+  for (const id of CV.nodes.keys()) {
+    if (nextNodes.has(id)) continue;
+    CV.pos.delete(id);
+    CV.zi.delete(id);
+    CV.sigs.delete(id);
+    if (CV.detail?.id === id) CV.detail = null;
+  }
   CV.nodes = nextNodes;
 
   const cleanup = cleanupRoots();
   const roots = visible().filter(s => !isChild(s) && (!isEnded(s) || branchActive(s)));
-  const archivedRoots = [...S.sessions.values()].filter(s => s.archived && !s.parentId).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+  const archivedRoots = [...S.sessions.values()].filter(s => (s.archived || isEnded(s)) && !s.parentId).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
   const overallItems = roots.flatMap(s => s.items || []);
   const overallDone = overallItems.filter(it => it.status === 'done' || it.status === 'skipped').length;
   const waits = visible().filter(waitingForUser);
@@ -5317,8 +5875,17 @@ function renderScreen() {
   const focused = roots.find(s => s.id === CV.focusSid) || (!CV.focusSid ? roots[0] : null);
   if (focused && !CV.focusSid) CV.focusSid = focused.id;
   const pillTask = focused || roots[0];
+  const useJourney = pillTask && !CV.detail && !CV.overview && CV.journeyChoice?.sid === pillTask.id && CV.journeyChoice.open;
+  const journey = CV.read ? CV.read.task : useJourney ? pillTask : null;
+  CV.inJourney = !!(journey || CV.read);
+  const canFold = list.length === 1 && nodes.length > 6 && nodes[0]?.stateMachine?.source === 'derived' && CV.direction === 'horizontal';
+  CV.fold = canFold && CV.overview ? cvFoldColumns(nodes.length,innerWidth,innerHeight) : 0;
+  CV.expandedPlan = !CV.inJourney && !CV.overview && nodes.some(n => n.isCurrent && n.items?.length);
   const focusedProg = pillTask ? progress(pillTask) : { done: 0, total: 0 };
   const focusedPct = focusedProg.total ? Math.round(focusedProg.done / focusedProg.total * 100) : 0;
+  const activeState = !CV.overview && (nodes.find(n => n.isCurrent && (n.id === CV.focusOwner || n.ownerId === CV.focusOwner)) ||
+    nodes.find(n => n.isCurrent && n.ownerId === pillTask?.id));
+  const exits = activeState ? [...new Set(graph.edges.filter(e => e.kind !== 'history' && e.fromId === activeState.id).map(e => nextNodes.get(e.toId)?.title).filter(Boolean))] : [];
   const focusedIndex = pillTask ? roots.findIndex(s => s.id === pillTask.id) + 1 : 0;
   const overallPct = overallItems.length ? Math.round(overallDone / overallItems.length * 100) : 0;
   if (CV.recallBanner && Date.now() - CV.recallBanner.at > 10000) CV.recallBanner = null;
@@ -5327,13 +5894,17 @@ function renderScreen() {
     <main class="scr-main">
     <header class="scr-h">
       <span class="scr-brand-pill"><span class="logo">${IC.logo}</span><b>Tick</b></span>
-      ${pillTask ? `<button class="cv-task-pill" data-cv="tasks-toggle" aria-expanded="${!!CV.tasksOpen}" data-tip="${esc(pillTask.title)}&#10;${tr('切换任务（快捷键 [ / ] 或 T）')}">
+      <button class="cv-list-btn" data-cv="tasks-toggle" aria-expanded="${!!CV.tasksOpen}" aria-haspopup="dialog" ${roots.length ? '' : 'disabled'} data-tip="切换任务 · T">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M2 3h.5M2 8h.5M2 13h.5M6 3h8M6 8h8M6 13h8"/></svg>
+        ${tr('任务列表')}<span class="num">${roots.length}</span>
+      </button>
+      ${pillTask && !CV.read ? `<button class="cv-task-pill" data-cv="tasks-toggle" aria-expanded="${!!CV.tasksOpen}" data-tip="${esc(pillTask.title)}&#10;${tr('切换任务（快捷键 [ / ] 或 T）')}">
         <svg class="cv-ring${waitingForUser(pillTask) ? ' wait' : pillTask.status === 'failed' ? ' bad' : ''}" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8"/><circle class="fg" cx="10" cy="10" r="8" pathLength="100" stroke-dasharray="${focusedPct} 100"/></svg>
         <span class="cv-task-name">${esc(pillTask.title)}</span>
         <span class="cv-task-cnt num">${focusedIndex}/${roots.length}</span>
         ${IC.chev}
       </button>` : ''}
-      ${idle ? '' : `<div class="scr-kpis">
+      ${idle || CV.read ? '' : `<div class="scr-kpis">
         <span class="scr-kpi"><b class="num" data-roll>${running.length}</b>在跑</span>
         ${runningKids.length ? `<span class="scr-kpi" data-tip="正在执行的子 agent，不重复计入主任务数"><b class="num" data-roll>${runningKids.length}</b>子 agent</span>` : ''}
         ${waits.length ? `<button class="scr-kpi wait cv-wait" data-cv="wait" data-key="cv-wait" data-tip="依次跳到在等你的会话（包含子 agent）"><b class="num" data-roll>${waits.length}</b>项等你</button>` : '<span class="scr-kpi zero" data-tip="没有要你处理的"><b class="num">0</b>等你</span>'}
@@ -5342,28 +5913,42 @@ function renderScreen() {
         ${roots.length ? `<span class="scr-kpi cv-total" data-tip="画布上主任务清单的合计：${overallDone}/${overallItems.length}"><b class="num">${overallPct}%</b>总进度<span class="scr-bar" aria-hidden="true"><i style="width:${overallPct}%"></i></span></span>` : ''}
       </div>`}
       <span class="grow"></span>
+      ${CV.read ? '<button class="jr-switch" data-cv="read-close">← 返回实时</button>' : pillTask ? `<button class="jr-switch" data-cv="journey-toggle" data-owner-id="${esc(pillTask.id)}">${journey ? '状态图' : '任务历程'}</button>` : ''}
       ${S.conn === 'lost' ? '<span class="scr-lost">和 Tick 断开了，正在重连…</span>' : ''}
       ${cleanup.length ? `<button class="cv-ended cv-cleanup" data-cv="cleanup" aria-expanded="${!!CV.cleanup}">待清理 ${cleanup.length}</button>` : ''}
-      <button class="cv-archive-pill${CV.recallBanner ? ' has-recall' : ''}" data-cv="archive-toggle" aria-expanded="${!!CV.archivedOpen}"><i></i><span>${tr('已归档')}</span><b class="num">${archivedRoots.length}</b></button>
+      <button class="cv-archive-pill${CV.recallBanner ? ' has-recall' : ''}" data-cv="archive-toggle" aria-expanded="${!!CV.archivedOpen}"><i></i><span>${tr('历史')}</span><b class="num">${archivedRoots.length}</b></button>
       <span class="scr-esc"><kbd>Esc</kbd> 退出</span>
       <span class="scr-clk"><b class="num" data-scr-clk>${scrTime()}</b><span data-scr-date>${esc(scrDate())}</span></span>
     </header>
     <div class="cv-stage">
+    ${activeState && !CV.inJourney ? cvMonitor(activeState, exits) : ''}
     ${CV.tasksOpen && roots.length ? cvPopoverTasks(roots, focused?.id || '') : ''}
     ${CV.archivedOpen ? cvPopoverArchived(archivedRoots) : ''}
-    ${CV.recallBanner ? `<div class="cv-recall-pill" role="status"><i></i><span>${tr('自动召回：')}${esc(CV.recallBanner.title)}</span><button data-cv="recall-focus" data-owner-id="${esc(CV.recallBanner.id)}">${tr('重新聚焦')}</button><button class="ib" data-cv="recall-dismiss" aria-label="关闭">${IC.x || '×'}</button></div>` : ''}
+    ${CV.recallBanner && !CV.read ? `<div class="cv-recall-pill" role="status"><i></i><span>${tr('自动召回：')}${esc(CV.recallBanner.title)}</span><button data-cv="recall-focus" data-owner-id="${esc(CV.recallBanner.id)}">${tr('重新聚焦')}</button><button class="ib" data-cv="recall-dismiss" aria-label="关闭">${IC.x || '×'}</button></div>` : ''}
     ${CV.sentinelError ? `<div class="cv-sentinel-bar" role="status">${tr('状态机异常，正在同步服务端状态…')} · ${esc(CV.sentinelError)}</div>` : ''}
-    ${idle ? '' : cvHudHtml()}
+    ${idle || CV.inJourney ? '' : cvHudHtml()}
+    ${idle || CV.inJourney ? '' : cvRouteBar(activeState, nodes)}
     ${ARCHIVE.error ? `<p class="cv-history-error" role="alert">${esc(ARCHIVE.error)}</p>` : ''}
     ${CV.cleanup ? `<section class="cv-history" aria-label="待清理任务"><small>主任务已结束，子任务未收尾且超过 15 分钟没有进展。归档保留记录，新进度会自动恢复。</small>${cleanup.map(s => `<div class="cleanup-entry"><span class="cleanup-title" data-tip="${esc(s.title)}"><span>${esc(s.title)}</span><small>${esc(cleanupNote(s))}</small></span><button class="cleanup-archive" data-cv="archive" data-owner-id="${esc(s.id)}" ${ARCHIVE.busy.has(s.id) ? 'disabled' : ''}>${ARCHIVE.busy.has(s.id) ? '归档中…' : '归档整组'}</button></div>`).join('')}</section>` : ''}
-    ${cvDetailHtml()}
-    ${idle
+    ${CV.inJourney ? '' : cvDetailHtml()}
+    ${journey ? cvJourney(journey) : CV.read ? `<div class="scr-idle">${CV.read.error ? '读取失败，请在历史中重试' : '正在读取任务…'}</div>` : idle
       ? `<div class="scr-idle" data-key="idle" data-enter="fade"><em>都安静着。agent 一开工，状态机就排到这里。</em></div>`
-      : `<div class="cv-world${CV.anim ? ' anim' : ''}${CV.arranging ? ' arranging' : ''}" data-key="world" style="transform:${cvTransform()};transition-duration:${CV.anim && CV.camMs ? `${CV.camMs}ms` : ''}">${nodes.map(n => n.nodeType === 'state' ? cvStateNodeCard(n) : cvCard(n.session || n, live)).join('')}</div>`}
+      : `<div class="cv-world${CV.fold ? ' folded' : CV.expandedPlan ? ' expanded-plan' : ''}${CV.anim ? ' anim' : ''}${CV.arranging ? ' arranging' : ''}" data-key="world" style="transform:${cvTransform()};transition-duration:${CV.anim && CV.camMs ? `${CV.camMs}ms` : ''}">${nodes.map(n => n.nodeType === 'state' ? cvStateNodeCard(n) : cvCard(n.session || n, live)).join('')}</div>`}
 
     </div></main>
   </div>`);
   settle(entered);
+  if (CV.inJourney) {
+    const selected = root.querySelector('.jr-phase[aria-pressed=true]');
+    const position = selected && [journey.id,selected.dataset.key,root.querySelector('.jr-step[data-latest]')?.dataset.key,innerWidth,innerHeight].join(':');
+    if (selected && CV.lastPhase !== position) {
+      CV.lastPhase = position;
+      selected.scrollIntoView({block:'nearest'});
+      root.querySelector('.jr-step[data-latest]')?.scrollIntoView({block:'nearest'});
+    }
+    return;
+  }
+  CV.lastPhase = '';
   cvHudLayout();
   cvLayout();
   cvExecutionBeams();
@@ -6872,7 +7457,10 @@ window.tickVisible = on => {
   if (TASK) { document.title = 'Tick Task'; startTask(); await connect(); return; }
   if (FLOAT) document.title = tr('Tick 小窗');
   if (NATIVE) {
-    try { const st = await window.tickState(); S.pinned = st.pinned; S.compact = st.compact; S.dnd = !!st.dnd; S.hotkey = st.hotkey || ''; applyFloatWidth(st.width); } catch { /* 用默认值 */ }
+    try { const st = await window.tickState(); S.floatStream = st.floatStream; S.pinned = st.pinned; S.compact = st.compact; S.dnd = !!st.dnd; S.hotkey = st.hotkey || ''; applyFloatWidth(st.width); } catch { /* 用默认值 */ }
+    for (const type of ['pointerdown', 'keydown']) document.addEventListener(type, e => {
+      if (e.isTrusted) window.tickKeepDesktop?.();
+    }, { capture: true, once: true });
   } else if (FLOAT) {
     S.compact = qs.has('pill') || store.get('compact', false);
   }

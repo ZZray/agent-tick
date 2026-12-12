@@ -26,12 +26,13 @@ var assets embed.FS
 const maxBody = 256 << 10
 
 type Server struct {
-	store     *Store
-	port      int
-	desktop   bool // 有托盘和原生悬浮窗时，网页不再自己弹系统通知
-	mcp       *mcpSessions
-	cbOnce    sync.Once
-	callbacks *CallbackManager
+	store       *Store
+	port        int
+	desktop     bool // 有托盘和原生悬浮窗时，网页不再自己弹系统通知
+	mcp         *mcpSessions
+	floatStream string // Per-launch marker for the host's own passive EventSource.
+	cbOnce      sync.Once
+	callbacks   *CallbackManager
 	// showFloat 让桌面端显示悬浮窗（第二次启动 tick.exe 时调用）；没有桌面端时为 nil
 	showFloat func()
 	// restart 让桌面端在空闲时重启到新版本（tick update 换好文件后调用）；没有桌面端时为 nil
@@ -296,7 +297,11 @@ func (srv *Server) Handler() http.Handler {
 		return 200, map[string]any{"updated": n, "skills": skillStatus(skillExe(), srv.port)}, err
 	})
 	handle("GET /api/sessions", func(r *http.Request) (int, any, error) {
-		return 200, st.Sessions(r.URL.Query().Get("archived") == "1"), nil
+		q := r.URL.Query()
+		if q.Get("archived") == "1" && q.Get("view") == "screen" {
+			return 200, st.screenSnapshot(), nil
+		}
+		return 200, st.Sessions(q.Get("archived") == "1"), nil
 	})
 	handle("POST /api/sessions", func(r *http.Request) (int, any, error) {
 		var in StartInput

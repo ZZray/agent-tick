@@ -9,6 +9,78 @@ const html = fs.readFileSync(process.env.TICK_HTML || path.join(__dirname, 'inde
 const source = html.slice(html.indexOf('// 会话树与归档：'), html.indexOf('// 共享归档结束。')) + html.slice(html.indexOf('const CV_GAP'), html.indexOf('// 面板设置留在侧栏 morph 之外'));
 const MIN = 60000;
 const NOW = 100 * MIN;
+
+test('live phase displays 2/4, active work and the next step without marking a reopened terminal reached', () => {
+  const task = {id:'rt',title:'Monitor',agent:'codex',status:'running',updatedAt:NOW,items:
+    ['done','done','doing','todo'].map((status,i)=>({id:'i'+i,stateId:'a',text:'work-'+i,status,group:'Phase'})),
+    stateMachine:{source:'derived',initial:'a',current:'a',states:[{id:'a',label:'Phase',kind:'initial'},{id:'done',label:'Finish',kind:'terminal'}],
+      transitions:[{from:'a',to:'done',event:'finish'}],history:[{at:NOW,from:'done',to:'a',event:'sync'}]}};
+  const ctx=screen([task]);ctx.renderScreen();
+  assert.equal((ctx.markup.match(/class="sm-work /g)||[]).length,4);
+  assert.match(ctx.markup,/sm-node-count num">2\/4/);
+  assert.match(ctx.markup,/sm-node future terminal/);
+  assert.match(ctx.markup,/sm-work doing/);
+  assert.match(ctx.markup,/sm-work todo/);
+  assert.match(ctx.markup,/下一步[\s\S]*work-3/);
+});
+
+test('folded overview routes adjacent rows down and alternates direction', () => {
+  const ctx=screen();
+  assert.equal(ctx.cvFoldColumns(24,1280,720),6);
+  const rect=(x,y)=>({x,y,w:182,h:74});
+  assert.equal(ctx.cvFoldEdge(rect(0,0),rect(216,0)).d,'M182 37 L214 37');
+  assert.equal(ctx.cvFoldEdge(rect(216,0),rect(216,101)).d,'M307 74 L307 99');
+  assert.equal(ctx.cvFoldEdge(rect(216,101),rect(0,101)).d,'M216 138 L184 138');
+});
+
+test('journey preserves returns, stable selection, explicit results and escaped evidence', () => {
+  const ctx = screen();
+  const task = {id:'q',title:'Task',status:'running',items:[
+    {id:'a',group:'Plan',text:'Plan',status:'done'},
+    {id:'b',group:'Build',text:'Test',status:'done',result:'failed',evidence:'<script>'},
+    {id:'c',group:'Plan',text:'Return',status:'doing'},
+    {id:'d',group:'Plan',text:'Skip',status:'skipped',result:'passed'},
+  ]};
+  assert.deepEqual(plain(ctx.cvPhases(task).phases.map(p => p.key)), ['a','b','c']);
+  assert.equal(ctx.cvPhases(task).focus.key, 'c');
+  assert.match(ctx.cvJourney(task),/50%/);
+  assert.doesNotMatch(ctx.cvJourney(task),/class="pass"/);
+  ctx.cvJourneyClick({dataset:{cv:'phase',ownerId:'q',phase:'b'}});
+  assert.match(ctx.cvJourney(task), /&lt;script>/);
+  ctx.cvJourneyClick({dataset:{cv:'proof',ownerId:'q'}});
+  assert.equal((ctx.cvJourney(task).match(/class="jr-step /g)||[]).length,1);
+});
+
+test('long checklists and explicit branches both open on the live graph', () => {
+  const task = {id:'q',title:'Task',agent:'codex',createdAt:NOW,updatedAt:NOW,status:'running',items:
+    Array.from({length:11},(_,i) => ({id:'i'+i,text:'item '+i,status:i === 6 ? 'doing' : 'todo'}))};
+  const ctx = screen([task]);
+  ctx.renderScreen();
+  assert.match(ctx.markup,/class="cv-world/);
+  assert.doesNotMatch(ctx.markup,/class="journey"/);
+  ctx.cvJourneyClick({dataset:{cv:'journey-toggle',ownerId:'q'}});
+  ctx.renderScreen();
+  assert.match(ctx.markup,/class="journey"/);
+  assert.equal(ctx.cvPhases(task).focus.start,5);
+  ctx.cvJourneyClick({dataset:{cv:'journey-toggle',ownerId:'q'}});
+  ctx.renderScreen();
+  assert.match(ctx.markup,/class="cv-world/);
+  const sm = {source:'explicit',initial:'a',current:'b',states:[{id:'a',label:'A',kind:'initial'},{id:'b',label:'B',kind:'active'}],transitions:[{from:'a',to:'b',event:'next'}]};
+  const branched = screen([{...task,stateMachine:sm}]);
+  branched.renderScreen();
+  assert.doesNotMatch(branched.markup,/class="journey"/);
+});
+
+test('history uses only recorded moves and maps reopen to the destination phase', () => {
+  const ctx = screen();
+  const task = {id:'q',status:'done',items:[{id:'i',stateId:'a',text:'Fix',status:'done'}],stateMachine:{
+    states:[{id:'end',kind:'terminal',label:'Done'},{id:'a',label:'Work'}],
+    history:[{from:'end',to:'a',event:'restart',at:NOW}]}};
+  ctx.cvJourneyClick({dataset:{cv:'trace',ownerId:'q'}});
+  const html = ctx.cvJourney(task);
+  assert.match(html,/data-reopen.*data-phase="i"/);
+  assert.equal((html.match(/class="jr-trace"/g)||[]).length,1);
+});
 function screen(sessions = []) {
   const byId = new Map(sessions.map(s => [s.id, s]));
   const ctx = {
@@ -538,7 +610,7 @@ test('default current scope contains waiting and update follow, while the scope 
 test('rendered world retains the runtime camera duration during in-flight SSE morphs', () => {
   const ctx=screen([{id:'p',title:'task',status:'running',updatedAt:NOW,items:[{id:'i',status:'doing'}]}]);
   ctx.run("CV.anim=true;CV.camMs=640;CV.view={x:45,y:50,z:1}");ctx.renderScreen();
-  assert.match(ctx.markup,/class="cv-world anim"[^>]*style="[^"]*transition-duration:640ms/);
+  assert.match(ctx.markup,/class="cv-world[^"]* anim"[^>]*style="[^"]*transition-duration:640ms/);
   ctx.S.sessions.get('p').title='updated';ctx.renderScreen();
   assert.match(ctx.markup,/transition-duration:640ms/,'a title-only SSE cannot reset animation duration to the CSS default');
 });

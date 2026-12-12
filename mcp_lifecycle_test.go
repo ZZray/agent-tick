@@ -371,6 +371,31 @@ func TestMCPActiveRestartTimeoutAndStateless(t *testing.T) {
 	}
 }
 
+func TestMCPDesktopStreamDoesNotPinAutoStart(t *testing.T) {
+	for _, test := range []struct {
+		method, path string
+		passive      bool
+	}{
+		{"GET", "/api/stream?float=instance", true},
+		{"GET", "/api/stream?float=another", false},
+		{"GET", "/api/stream", false},
+		{"POST", "/api/sessions?float=instance", false},
+	} {
+		h := newHarness(t, t.TempDir())
+		srv := h.srv
+		srv.desktop, srv.floatStream = true, "instance"
+		srv.mcp.quit, srv.mcp.auto = func() {}, true
+		start := time.Now()
+		handler := srv.autoHandler(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+			srv.beginIdleExit(start)
+			if srv.beginIdleExit(start.Add(mcpIdleGrace)) != test.passive {
+				t.Errorf("unexpected keepalive: %s %s", test.method, test.path)
+			}
+		}))
+		handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(test.method, test.path, nil))
+	}
+}
+
 func TestMCPAutoStartupIdleGuard(t *testing.T) {
 	h := newHarness(t, t.TempDir())
 	srv, m := h.srv, h.srv.mcp

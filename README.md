@@ -2,11 +2,11 @@
 
 Tick 记录本机 agent 的会话进度并发送通知，运行在 Windows 上。Claude Code、Codex、Cursor、Kiro 等 agent 开工时登记一份清单，做完一项勾一项；需要你拍板、卡住或做完时发通知。所有会话显示在一个置顶小窗里。一个对话对应一个会话，子 agent 挂在主会话下面。
 
-当前源码的 Windows 桌面使用 [Native Shell](https://nsh.dev/zh-CN/docs/windows/)。Go 和 Rust 原生组件打包成一个 `tick.exe`，首次使用桌面时会把匹配架构的组件解到 `%LOCALAPPDATA%\Tick\native`。已发布版本的界面可能不同。
+Windows 桌面使用 Microsoft Edge WebView2。悬浮窗、面板与大屏共用同一个浏览器配置目录，完整面板和大屏按需创建。
 
 - HTTP API、SSE 推送和 MCP 服务（`/mcp`），只监听 127.0.0.1；
 - 给只能跑 shell 的 agent 用的命令行子命令；
-- Windows 托盘、置顶悬浮窗、原生面板、大屏、右下角提醒卡和提示音；
+- Windows 托盘、置顶悬浮窗、完整面板、大屏、右下角提醒卡和提示音；
 - 安装到各个 agent（`tick install`）、自动更新、崩溃自动重启。
 
 ## 快速开始
@@ -27,7 +27,7 @@ Tick 记录本机 agent 的会话进度并发送通知，运行在 Windows 上�
 
 面板宽度足够时，右侧显示一份清单预览。等待答复的任务优先，其次是正在执行的任务。点击预览中的步骤即可查看备注、结果和证据。进度按已完成和已跳过的步骤合计，状态机的当前位置单独标出，重试时仍能看清尚未完成的工作。
 
-Windows 11 22H2 及以上版本的悬浮窗、独立任务、托盘菜单和通知使用 NSH 的 Windows 背景模糊画刷和系统亚克力背景，实际效果受系统透明效果设置影响。启动前设置环境变量 `TICK_NO_GLASS=1` 可关闭，下一次启动生效。面板与大屏使用自绘背景。默认强调色为柠黄，已有的显式主题选择继续生效。
+Windows 11 22H2 及以上版本的悬浮窗、提醒卡和托盘菜单使用系统 Acrylic 背景，效果受系统透明设置影响。启动前设置环境变量 `TICK_NO_GLASS=1` 可以关闭，下一次启动生效。
 
 右击托盘图标，在「显示与通知」中调整主题色、明暗、紧凑模式、贴边、自动归档、提示音、通知时长、屏幕跑马灯等设置。设置较多时可以滚动。自定义声音放在 `%APPDATA%\Tick\sounds` 下，使用 WAV 文件。开启勿扰会暂停弹窗和声音，仍可从「消息」查看记录。等你回复的消息会优先显示。
 
@@ -40,7 +40,7 @@ Windows 11 22H2 及以上版本的悬浮窗、独立任务、托盘菜单和通�
 ## 出错时
 
 - **崩溃自动重启：** 桌面模式下 `tick.exe` 分成守护进程和干活的子进程。子进程崩溃、被结束或界面线程卡死时，守护进程按 1、2、5、10、30 秒的间隔重启它；10 分钟内崩溃 5 次就停下来弹窗提示，不再反复重启。崩溃时的错误输出（Go 的 panic 堆栈）追加到 `%APPDATA%\Tick\crash.log`，超过 1 MB 只留后一半。从托盘退出是正常退出，不会被重启。
-- 桌面提示缺少 NSH 组件时，按开发步骤先生成对应架构的 DLL，再编译 Go 程序。`-headless` 不加载桌面。
+- 桌面需要 Microsoft Edge WebView2 运行时。`-headless` 可以只启动本地服务。
 - **数据：** 会话数据先写临时文件再改名替换，写到一半崩溃不会损坏 `sessions.json`。
 - **日志：** `%APPDATA%\Tick\tick.log` 记启动和报错，也记发生过的事，每行带时间（含小数秒）和标签，超过 2 MB 只留后一半。排查“谁对哪个会话做了什么”时按标签搜：
   - `[mcp]` 连接、断开、每次工具调用：`conn` 是连接号（没带会话头的客户端是 `-`），带客户端名、会话、`status`/`n` 这类参数和来源端口。来源端口可以用 `Get-NetTCPConnection -RemotePort <端口>` 对上是哪个进程在连。
@@ -53,19 +53,22 @@ Windows 11 22H2 及以上版本的悬浮窗、独立任务、托盘菜单和通�
 
 ## 面板
 
-在悬浮窗或托盘里点「面板」，或执行 `tick panel [会话]`。在任务列表直接输入标题、历史标题、工具名或目录进行查找。进入任务可改标题、添加步骤、改步骤文字或备注、调整状态和查看证据。打开「归档」查找已收起的任务。浏览器面板保留高级筛选、历史与删除等入口，托盘选择「在浏览器打开」即可进入。桌面不会加载内嵌浏览器。
+在悬浮窗或托盘里点「面板」，或执行 `tick panel [会话]`。面板可检索任务、编辑清单、查看证据和归档记录。平时悬浮窗只加载未归档任务，关闭面板即释放该窗口的 WebView2 控制器。
 
 ## 大屏模式
 
 用悬浮窗或托盘的「大屏」打开独立窗口。优先使用第一块扩展屏，没有扩展屏时用悬浮窗所在屏幕。桌面服务也接受 `POST /api/desktop/screen`，请求体为 `{"on":true}` 或 `{"on":false}`。浏览器可单独访问 `http://127.0.0.1:7357/?view=screen`。
 
-状态图从左向右显示阶段，重试路径从上方返回。点击节点查看绑定步骤、证据、出口事件和迁移历史。普通清单自动生成状态图。需要分支、等待或重试时，按[协议](AGENT_PROTOCOL.md)提供 `state_machine`。
+左上角显示当前状态和可转向的阶段。图中突出当前节点，重试路径从上方返回。点击节点查看步骤与迁移历史。普通清单自动生成状态图。需要分支、等待或重试时，按[协议](AGENT_PROTOCOL.md)提供 `state_machine`。大屏只读取归档摘要，召回后恢复完整任务。
 
-| 原生大屏操作 | 效果 |
+| 大屏操作 | 效果 |
 |---|---|
-| `[`、`]` 或左右方向键 | 切换任务 |
-| `T` 或顶栏「任务」 | 展开或关闭临时任务列表 |
-| 「等你」与「归档」 | 定位等待答复的任务，或召回已归档任务 |
+| `[`、`]` | 切换任务 |
+| `T` 或顶栏任务名 | 展开或关闭临时任务列表 |
+| 「等你」与「历史」 | 定位等待答复的任务，或只读回看已结束和归档的任务。另点「召回」才会取消归档 |
+| 「流程全图」与「返回当前」 | 默认监控实时流程，展开当前阶段及前后节点。单任务横向长清单在全图中折返排列。点击底部阶段条查看对应步骤 |
+| 「任务历程」与「状态图」 | 手动切换至按阶段查阅记录，再切回实时流程 |
+| 「状态轨迹」与「验证记录」 | 查看实际迁移，或筛出已记录结果的步骤。手动选择阶段后用「跟随当前」返回正在执行的步骤 |
 | 拖动画布、滚轮缩放 | 暂停跟随，缩放范围 25% 到 250% |
 | `F` 或 `0` | 恢复自动跟随，按可用空间适配当前图 |
 | `Esc` | 先关闭浮层，再退出大屏 |
@@ -161,11 +164,11 @@ tick.exe finish $sid --summary "改了 2 个文件，单测 3/3，未上真机"
 
 ## 开发
 
-Windows 需要 Go（版本见 `go.mod`）、Rust MSVC 工具链与 Windows SDK。按目标架构先运行 `scripts/build-native.ps1`。锁文件固定 NSH 0.9.0，默认 WebView 和脚本功能关闭。Rust 产物不入库。只编译 Go 仍可运行命令行和无界面服务，缺少原生组件时桌面会给出构建提示。
+Windows 需要 Go（版本见 `go.mod`）。本地 WebView2 补丁与上游版本见 [UPSTREAM.md](third_party/go-webview2/UPSTREAM.md)。
 
 ```powershell
 $env:CGO_ENABLED = '0'
-./scripts/build-native.ps1 -Jobs 3
+go test -count=1 github.com/jchv/go-webview2/pkg/edge
 go build -ldflags "-H windowsgui -s -w" -o tick.exe .
 go vet ./...
 go test ./...
@@ -183,10 +186,6 @@ node --test web/*.test.cjs
 定向测试使用临时数据、回环端口和独立测试窗口。以下示例在 Windows PowerShell 中运行，浏览器路径按本机调整。实机托盘操作、声音和多显示器仍需单独验收。
 
 ```powershell
-$env:TICK_NATIVE_SHOTS = "$PWD/.shots/native"
-go test -count=1 -run '^TestNativeSurface$' -v .
-$env:TICK_TEST_NATIVE_IDLE = '1'
-go test -count=1 -timeout 65s -run '^TestNativeMCPIdleQuit$' -v .
 npm install --ignore-scripts --no-save --prefix .shots/runner playwright-core@1.56.1 ajv@8.17.1
 $env:NODE_PATH = "$PWD/.shots/runner/node_modules"
 $env:TICK_TEST_CHROME = 'C:/Program Files/Google/Chrome/Application/chrome.exe'
@@ -197,4 +196,4 @@ go test -count=1 -run '^TestScreenBrowserSSE$' -v .
 
 ## 许可证
 
-[MIT](LICENSE) · [Native Shell 的 Apache 2.0 许可及版权声明](native/bin/NSH-LICENSE.txt)
+[MIT](LICENSE) · [go-webview2](third_party/go-webview2/LICENSE) · [WebView2 SDK](third_party/go-webview2/webviewloader/sdk/LICENSE.txt)

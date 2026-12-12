@@ -6,10 +6,12 @@ Source: https://github.com/jchv/go-webview2/tree/56598839c808
 
 Pinned module version: `v0.0.0-20260205173254-56598839c808`.
 The 50 upstream files were copied from the verified Go module cache, including
-`LICENSE` and `webviewloader/sdk/LICENSE.txt`. All 48 files other than
-`webview.go` and `pkg/edge/ICoreWebView2Controller.go` remain byte-for-byte identical
+`LICENSE` and `webviewloader/sdk/LICENSE.txt`. All 47 files other than
+`webview.go`, `pkg/edge/chromium.go` and `pkg/edge/ICoreWebView2Controller.go` remain byte-for-byte identical
 to that version.
 The scoped `.gitattributes` rule preserves these bytes across checkouts.
+Tick releases settings after setup, drops the HWND mapping at WM_DESTROY and closes
+the controller and releases the owned COM references on the owner thread at WM_QUIT.
 
 `WindowOptions.Hidden` defaults to false. When true, initial creation skips
 `ShowWindow`, `UpdateWindow`, and `SetFocus`. After embedding, it calls the existing
