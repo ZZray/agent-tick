@@ -84,14 +84,17 @@ func (t *tray) applySetting(name string, on bool, val string) (bool, error) {
 		return false, setAutostart(on)
 	case "autoarchive":
 		f.mu.Lock()
-		before := f.set.AutoArchive
-		f.set.AutoArchive = on
+		before := f.set.NoAutoArchive
+		f.set.NoAutoArchive = !on
 		f.mu.Unlock()
 		if err := f.saveSettings(); err != nil {
 			f.mu.Lock()
-			f.set.AutoArchive = before
+			f.set.NoAutoArchive = before
 			f.mu.Unlock()
 			return false, err
+		}
+		if t.srv != nil && t.srv.store != nil {
+			t.srv.store.SetArchiveEnabled(on)
 		}
 		return false, nil
 	case "marquee":

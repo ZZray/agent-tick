@@ -57,10 +57,11 @@ func TestSubmenuBounds(t *testing.T) {
 }
 
 func TestSubmenuCancelBeforeWindowExists(t *testing.T) {
-	parent := &menuWin{}
-	sub := &menuWin{parent: parent, wantShow: true, wantFocus: true, opening: true, gen: 7}
-	sub.hide()
-	if sub.wantShow || sub.wantFocus || sub.gen != 8 {
-		t.Fatalf("cancel left pending child activation: %+v", sub)
+	// Delayed activation from a closed parent must not create a native subwindow.
+	a := &desktopApp{views: make(map[string]*nativeView)}
+	parent := &nativeView{id: "menu", app: a}
+	a.settingsPopup(parent)
+	if a.views["settings"] != nil {
+		t.Fatal("cancel left pending child activation")
 	}
 }

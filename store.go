@@ -1,6 +1,6 @@
 package main
 
-// 会话、清单、通知的数据模型和状态机。所有修改走 Store.mutate：加锁、校验、改、落盘、推送；失败整体回滚。
+// 会话、清单、通知的数据模型和状态机。单项修改走 Store.change，失败整体回滚。
 
 import (
 	"crypto/rand"
@@ -47,6 +47,7 @@ type Item struct {
 	ID            string       `json:"id"`
 	Text          string       `json:"text"`
 	Group         string       `json:"group,omitempty"` // 所属模块：清单里 "# 模块名" 那一行之后的条目都归它，界面按模块分段显示
+	StateID       string       `json:"stateId,omitempty"`
 	Status        string       `json:"status"`
 	Note          string       `json:"note"`
 	SpentMs       int64        `json:"spentMs"`
@@ -59,7 +60,7 @@ type Item struct {
 }
 
 func recordItemUpdate(it *Item, before Item) {
-	if it.Text != before.Text || it.Group != before.Group || it.Status != before.Status || it.Note != before.Note || it.Result != before.Result || it.Evidence != before.Evidence {
+	if it.Text != before.Text || it.Group != before.Group || it.StateID != before.StateID || it.Status != before.Status || it.Note != before.Note || it.Result != before.Result || it.Evidence != before.Evidence {
 		it.UpdatedAt = now()
 	}
 }
@@ -91,29 +92,32 @@ type Event struct {
 }
 
 type Session struct {
-	ID         string  `json:"id"`
-	Key        string  `json:"key"`
-	Agent      string  `json:"agent"`
-	ExternalID string  `json:"externalId"`
-	ParentID   string  `json:"parentId"` // 子 agent 的会话：挂在哪个主会话下（只支持一层）
-	Title      string  `json:"title"`
-	Goal       string  `json:"goal"`
-	Workspace  string  `json:"workspace"`
-	Link       string  `json:"link"`
-	Status     string  `json:"status"`
-	StatusNote string  `json:"statusNote"`
-	Summary    string  `json:"summary"`
-	Archived   bool    `json:"archived"`
-	Hint       string  `json:"-"` // 只在命令行解析登记结果时用（服务端的 hint 字段），不存盘
-	CreatedAt  int64   `json:"createdAt"`
-	UpdatedAt  int64   `json:"updatedAt"`
-	EndedAt    int64   `json:"endedAt"`
-	WaitMs     int64   `json:"waitMs"`
-	WaitSince  int64   `json:"waitSince"`
-	IdleMs     int64   `json:"idleMs"`
-	NextItem   int     `json:"nextItem"`
-	Items      []*Item `json:"items"`
-	Events     []Event `json:"events"`
+	mcpOwner     uint64        // 只在 Store 锁内读写，0 代表非 MCP 任务，绝不把连接 ID 发到 API
+	mcpBridge    string        // stdio 桥在重启后证明归属用的摘要，不进入 API
+	ID           string        `json:"id"`
+	Key          string        `json:"key"`
+	Agent        string        `json:"agent"`
+	ExternalID   string        `json:"externalId"`
+	ParentID     string        `json:"parentId"` // 子 agent 的会话：挂在哪个主会话下（只支持一层）
+	Title        string        `json:"title"`
+	Goal         string        `json:"goal"`
+	Workspace    string        `json:"workspace"`
+	Link         string        `json:"link"`
+	Status       string        `json:"status"`
+	StatusNote   string        `json:"statusNote"`
+	Summary      string        `json:"summary"`
+	Archived     bool          `json:"archived"`
+	Hint         string        `json:"-"` // 只在命令行解析登记结果时用（服务端的 hint 字段），不存盘
+	CreatedAt    int64         `json:"createdAt"`
+	UpdatedAt    int64         `json:"updatedAt"`
+	EndedAt      int64         `json:"endedAt"`
+	WaitMs       int64         `json:"waitMs"`
+	WaitSince    int64         `json:"waitSince"`
+	IdleMs       int64         `json:"idleMs"`
+	NextItem     int           `json:"nextItem"`
+	Items        []*Item       `json:"items"`
+	Events       []Event       `json:"events"`
+	StateMachine *StateMachine `json:"stateMachine,omitempty"`
 
 	TitleHistory []string `json:"titleHistory,omitempty"` // 改名前的标题；独立保留供查找，不随动态记录裁剪
 }
@@ -225,6 +229,7 @@ type itemInput struct {
 	ID               string
 	Text             string
 	Group            string
+	StateID          string
 	Status           string
 	Note             *string
 	Result, Evidence *string
@@ -264,10 +269,10 @@ func parseItems(raw []json.RawMessage) ([]itemInput, error) {
 			continue
 		}
 		var o struct {
-			ID, Text, Group, Status, Note, Result, Evidence *string
+			ID, Text, Group, StateID, Status, Note, Result, Evidence *string
 		}
 		if err := json.Unmarshal(r, &o); err != nil {
-			return nil, bad("%s 必须是字符串或 {text, group, status, note}", name)
+			return nil, bad("%s 必须是字符串或 {text, group, stateId, status, note}", name)
 		}
 		t, err := required(o.Text, name+".text", maxText)
 		if err != nil {
@@ -282,6 +287,10 @@ func parseItems(raw []json.RawMessage) ([]itemInput, error) {
 			return nil, err
 		}
 		g, err := field(o.Group, name+".group", maxGroup)
+		if err != nil {
+			return nil, err
+		}
+		stateID, err := field(o.StateID, name+".stateId", maxID)
 		if err != nil {
 			return nil, err
 		}
@@ -307,6 +316,9 @@ func parseItems(raw []json.RawMessage) ([]itemInput, error) {
 		if id != nil {
 			x.ID = *id
 		}
+		if stateID != nil {
+			x.StateID = *stateID
+		}
 		if o.Result != nil {
 			x.Result = &result
 		}
@@ -324,16 +336,31 @@ func parseItems(raw []json.RawMessage) ([]itemInput, error) {
 // ---------- Store ----------
 
 type Store struct {
-	mu             sync.Mutex
-	file           string
-	sessions       map[string]*Session
-	notices        []*Notice
-	pending        []*Notice                     // 本次修改中新建或改动的通知，落盘后推送
-	agentReminders map[string]agentReminderState // 仅请求响应内提示的内存节流，不是用户通知或会话状态
+	mu               sync.Mutex
+	file             string
+	sessions         map[string]*Session
+	notices          []*Notice
+	pending          []*Notice                     // 本次修改中新建或改动的通知，落盘后推送
+	pendingCallbacks []CallbackEvent               // 本次修改中触发的回调，锁外异步投递
+	pendingRecall    bool                          // 本次修改从归档召回了会话
+	recallReason     string                        // 召回原因
+	archiveReason    string                        // 单项归档原因，区分手动与 MCP 失联
+	agentReminders   map[string]agentReminderState // 仅请求响应内提示的内存节流，不是用户通知或会话状态
 
-	subMu    sync.Mutex
-	subs     map[chan Frame]struct{}
-	onNotice atomic.Pointer[func(*Notice)]
+	archivePolicy ArchivePolicy
+
+	subMu      sync.Mutex
+	subs       map[chan Frame]struct{}
+	onNotice   atomic.Pointer[func(*Notice)]
+	onCallback atomic.Pointer[func(CallbackEvent)]
+
+	rejectedStateMachines atomic.Int64
+	rejectedTransitions   atomic.Int64
+	derivedStateMachines  atomic.Int64
+	explicitStateMachines atomic.Int64
+	autoArchivedCount     atomic.Int64
+	recalledCount         atomic.Int64
+	sseDroppedFrames      atomic.Int64
 
 	// 落盘合并：修改后最多等 saveDelay 写一次。多个 agent 一起高频勾选时，
 	// 每次请求都整份重写会让请求排队（实测每次 15~20ms）
@@ -354,13 +381,20 @@ type Frame struct {
 }
 
 type diskData struct {
-	Version  int        `json:"version"`
-	Sessions []*Session `json:"sessions"`
-	Notices  []*Notice  `json:"notices"`
+	MCPActive  []string          `json:"mcpActive,omitempty"`  // 仅会话 ID，重启后给原工具留重连时间
+	MCPBridges map[string]string `json:"mcpBridges,omitempty"` // 会话 ID → 桥密钥摘要，绝不保存原值
+	Version    int               `json:"version"`
+	Sessions   []*Session        `json:"sessions"`
+	Notices    []*Notice         `json:"notices"`
 }
 
 func OpenStore(dir string) (*Store, error) {
-	st := &Store{file: filepath.Join(dir, "sessions.json"), sessions: map[string]*Session{}, subs: map[chan Frame]struct{}{}}
+	st := &Store{
+		file:          filepath.Join(dir, "sessions.json"),
+		sessions:      map[string]*Session{},
+		subs:          map[chan Frame]struct{}{},
+		archivePolicy: defaultArchivePolicy(),
+	}
 	b, err := os.ReadFile(st.file)
 	if errors.Is(err, os.ErrNotExist) {
 		return st, nil
@@ -378,7 +412,16 @@ func OpenStore(dir string) (*Store, error) {
 		return st, nil
 	}
 	for _, s := range d.Sessions {
+		if s.StateMachine == nil {
+			s.StateMachine = deriveStateMachine(s)
+		}
 		st.sessions[s.ID] = s
+	}
+	for _, id := range d.MCPActive {
+		if s := st.sessions[id]; s != nil && !isPaused(s.Status) {
+			s.mcpOwner = mcpRestartOwner
+			s.mcpBridge = d.MCPBridges[id]
+		}
 	}
 	st.notices = d.Notices
 	supersedeOld(st.notices)
@@ -455,11 +498,20 @@ func (st *Store) Flush() error {
 		st.mu.Unlock()
 		return nil
 	}
-	list := make([]*Session, 0, len(st.sessions))
+	d := diskData{Version: 2, Sessions: make([]*Session, 0, len(st.sessions)), Notices: st.notices}
 	for _, s := range st.sessions {
-		list = append(list, s)
+		d.Sessions = append(d.Sessions, s)
+		if s.mcpOwner != 0 && !isPaused(s.Status) {
+			d.MCPActive = append(d.MCPActive, s.ID)
+			if s.mcpBridge != "" {
+				if d.MCPBridges == nil {
+					d.MCPBridges = map[string]string{}
+				}
+				d.MCPBridges[s.ID] = s.mcpBridge
+			}
+		}
 	}
-	b, err := json.Marshal(diskData{Version: 2, Sessions: list, Notices: st.notices})
+	b, err := json.Marshal(d)
 	st.dirty = false
 	st.mu.Unlock()
 	if err == nil {
@@ -504,13 +556,31 @@ func (st *Store) Subscribe() (chan Frame, func()) {
 }
 
 func (st *Store) publish(event string, v any) {
-	b, _ := json.Marshal(v)
 	st.subMu.Lock()
 	defer st.subMu.Unlock()
+	if len(st.subs) == 0 {
+		return
+	}
+	b, _ := json.Marshal(v)
 	for ch := range st.subs {
 		select {
 		case ch <- Frame{event, b}:
-		default: // 订阅者太慢就丢这一帧，重连时会整体刷新
+		default:
+			// Missing even one delete/archive would leave a client stale forever.
+			// Only this publisher can send under subMu. Discard the stale backlog
+			// and tell the reader to reload rather than blocking a Store write.
+			dropped := int64(1)
+		drain:
+			for {
+				select {
+				case <-ch:
+					dropped++
+				default:
+					break drain
+				}
+			}
+			st.sseDroppedFrames.Add(dropped)
+			ch <- Frame{Event: "resync", Data: []byte("{}")}
 		}
 	}
 }
@@ -518,6 +588,12 @@ func (st *Store) publish(event string, v any) {
 // change 在锁内执行 fn；成功则落盘并推送，失败把会话和通知恢复原样
 func (st *Store) change(sessionID string, fn func(s *Session) error) (*Session, error) {
 	st.mu.Lock()
+	return st.changeLocked(sessionID, false, fn)
+}
+
+// Also used by Start, which must keep key lookup, insertion and initialization
+// atomic. Always releases st.mu before invoking callbacks or returning.
+func (st *Store) changeLocked(sessionID string, created bool, fn func(s *Session) error) (*Session, error) {
 	var s *Session
 	var backup *Session
 	if sessionID != "" {
@@ -526,22 +602,44 @@ func (st *Store) change(sessionID string, fn func(s *Session) error) (*Session, 
 			st.mu.Unlock()
 			return nil, &apiError{404, "没有会话 " + sessionID}
 		}
-		backup = cloneSession(s)
+		if !created {
+			backup = cloneSession(s)
+		}
 	}
 	noticeBackup := cloneNotices(st.notices)
+	st.pendingCallbacks = nil
+	st.pendingRecall = false
+	st.recallReason = ""
+	st.archiveReason = ""
 	err := fn(s)
 	if err == nil {
 		if s != nil {
+			if backup != nil && backup.Status != s.Status {
+				st.syncMachineStatus(s)
+			}
+			if backup != nil && backup.StateMachine != nil && s.StateMachine != nil &&
+				backup.StateMachine.Current != s.StateMachine.Current &&
+				!slices.ContainsFunc(st.pendingCallbacks, func(ev CallbackEvent) bool { return ev.Event == "state.transition" }) {
+				st.pendingCallbacks = append(st.pendingCallbacks, CallbackEvent{
+					Event: "state.transition", At: now(), SessionID: s.ID,
+					From: backup.StateMachine.Current, To: s.StateMachine.Current, Trigger: "sync",
+				})
+			}
 			s.UpdatedAt = now()
 		}
 		st.markDirty()
 	}
 	if err != nil {
-		if backup != nil {
+		if created {
+			delete(st.sessions, sessionID)
+		} else if backup != nil {
 			st.sessions[sessionID] = backup
 		}
 		st.notices = noticeBackup
 		st.pending = nil
+		st.pendingCallbacks = nil
+		st.pendingRecall = false
+		st.recallReason = ""
 		st.mu.Unlock()
 		return nil, err
 	}
@@ -551,6 +649,12 @@ func (st *Store) change(sessionID string, fn func(s *Session) error) (*Session, 
 	}
 	pending := cloneNotices(st.pending)
 	st.pending = nil
+	pendingCbs := slices.Clone(st.pendingCallbacks)
+	st.pendingCallbacks = nil
+	recalled := st.pendingRecall
+	recallReason := st.recallReason
+	st.pendingRecall = false
+	st.recallReason = ""
 	// 在锁内推送，保证订阅者收到的顺序和修改顺序一致（publish 不阻塞）。
 	// 推送只带最近 pushEvents 条动态（页面最多显示 40 条），否则每勾一项都要把几百条动态序列化、解析一遍
 	if snap != nil {
@@ -559,6 +663,26 @@ func (st *Store) change(sessionID string, fn func(s *Session) error) (*Session, 
 			pub.Events = pub.Events[n-pushEvents:]
 		}
 		st.publish("session", &pub)
+		if backup != nil && !backup.Archived && pub.Archived {
+			if st.archiveReason == "" {
+				st.archiveReason = "manual"
+			} else {
+				st.autoArchivedCount.Add(1)
+			}
+			pendingCbs = append(pendingCbs, CallbackEvent{
+				Event: "session.archived", At: now(), SessionID: pub.ID, Reason: st.archiveReason,
+			})
+		}
+		if recalled {
+			st.recalledCount.Add(1)
+			st.publish("recall", map[string]any{"session": &pub, "reason": recallReason})
+			pendingCbs = append(pendingCbs, CallbackEvent{
+				Event:     "session.recalled",
+				At:        now(),
+				SessionID: pub.ID,
+				Reason:    recallReason,
+			})
+		}
 	}
 	for _, n := range pending {
 		st.publish("notice", n)
@@ -582,11 +706,19 @@ func (st *Store) change(sessionID string, fn func(s *Session) error) (*Session, 
 			}
 		}
 	}
+	if hook := st.onCallback.Load(); hook != nil {
+		for _, cb := range pendingCbs {
+			(*hook)(cb)
+		}
+	}
 	return snap, nil
 }
 
 // SetOnNotice 设置新通知的回调（桌面端弹系统通知），在锁外调用
 func (st *Store) SetOnNotice(fn func(*Notice)) { st.onNotice.Store(&fn) }
+
+// SetOnCallback 设置生命周期与状态机回调，在锁外异步投递
+func (st *Store) SetOnCallback(fn func(CallbackEvent)) { st.onCallback.Store(&fn) }
 
 func cloneSession(s *Session) *Session {
 	c := *s
@@ -598,6 +730,7 @@ func cloneSession(s *Session) *Session {
 		c.Items[i] = &x
 	}
 	c.Events = slices.Clone(s.Events)
+	c.StateMachine = cloneStateMachine(s.StateMachine)
 	return &c
 }
 
@@ -715,17 +848,28 @@ func (st *Store) setSessionStatus(s *Session, status string) bool {
 	return true
 }
 
-// unarchive：归档过的会话又有 agent 接着干活（开始做某条、改状态、追加或重发清单、重新登记），
-// 自动放回列表，不然新进度只进了“已归档”，悬浮窗和面板都看不见
-func unarchive(s *Session) {
+// unarchive：归档过的会话又有 agent 接着干活（开始做某条、改状态、追加或重发清单、重新登记、发通知），
+// 自动放回列表，不然新进度只进了“已归档”，悬浮窗和大屏都看不见
+func (st *Store) unarchiveWithReason(s *Session, reason string) bool {
 	if s.Archived {
 		s.Archived = false
 		addEvent(s, "unarchive", "有新进展，移出归档")
+		st.pendingRecall = true
+		if st.recallReason == "" {
+			st.recallReason = reason
+		}
+		return true
 	}
+	return false
 }
 
 func (st *Store) wake(s *Session) {
+	ended := isEnded(s.Status)
 	st.setSessionStatus(s, "running")
+	if ended {
+		st.syncMachineStatus(s)
+		s.Summary = ""
+	}
 	s.StatusNote = ""
 	addEvent(s, "running", statusText["running"])
 }
@@ -740,7 +884,7 @@ func (st *Store) autoRun(s *Session) {
 }
 
 func newItem(s *Session, x itemInput) *Item {
-	it := &Item{ID: "i" + strconv.Itoa(s.NextItem), Text: x.Text, Group: x.Group, Status: "todo", UpdatedAt: now()}
+	it := &Item{ID: "i" + strconv.Itoa(s.NextItem), Text: x.Text, Group: x.Group, StateID: x.StateID, Status: "todo", UpdatedAt: now()}
 	s.NextItem++
 	if x.Note != nil {
 		it.Note = *x.Note
@@ -813,9 +957,11 @@ func (st *Store) markRead(match func(*Notice) bool) int {
 // ---------- 业务操作（输入已在 API 层解码，这里做校验和修改） ----------
 
 type StartInput struct {
+	mcp                                             *mcpConn
 	Agent, Title, ExternalID, Goal, Workspace, Link *string
 	ParentID                                        *string `json:"parentId"` // 子 agent 的会话挂在主会话下
 	Items                                           []json.RawMessage
+	StateMachine                                    json.RawMessage `json:"stateMachine"`
 }
 
 // Unfinished 同一 agent 还没收尾的其他主会话（不含子任务、不含已归档），最近动过的在前。
@@ -885,6 +1031,19 @@ func (st *Store) Start(in StartInput) (s *Session, attached bool, err error) {
 			return nil, false, bad("登记条目不能指定已有 id，请用完整清单更新")
 		}
 	}
+	explicitSM, err := parseStateMachine(in.StateMachine)
+	if err != nil {
+		st.rejectedStateMachines.Add(1)
+		return nil, false, err
+	}
+	if explicitSM == nil {
+		for i, x := range items {
+			if x.StateID != "" {
+				st.rejectedStateMachines.Add(1)
+				return nil, false, bad("items[%d].stateId 需要同时提供 stateMachine", i)
+			}
+		}
+	}
 	parent, err := field(in.ParentID, "parentId", maxID)
 	if err != nil {
 		return nil, false, err
@@ -927,13 +1086,28 @@ func (st *Store) Start(in StartInput) (s *Session, attached bool, err error) {
 		st.sessions[id] = &Session{ID: id, Key: key, Agent: agent, ExternalID: val(ext), Title: title, Goal: val(goal), ParentID: val(parent),
 			Workspace: val(ws), Link: val(link), Status: "planning", CreatedAt: t, UpdatedAt: t, NextItem: 1, Items: []*Item{}, Events: []Event{}}
 	}
-	st.mu.Unlock()
-
 	if existing != "" {
-		s, err = st.change(existing, func(s *Session) error {
+		s, err = st.changeLocked(existing, false, func(s *Session) error {
+			if err := s.claimMCP(in.mcp); err != nil {
+				return err
+			}
 			known := map[string]bool{}
+			bindings := map[string]string{}
+			if explicitSM != nil {
+				for _, x := range items {
+					bindings[x.Text] = x.StateID
+				}
+			}
 			for _, it := range s.Items {
 				known[it.Text] = true
+				if explicitSM != nil {
+					if s.StateMachine == nil || s.StateMachine.Source == "derived" {
+						it.StateID = ""
+					}
+					if id := bindings[it.Text]; id != "" {
+						it.StateID = id
+					}
+				}
 			}
 			fresh := slices.DeleteFunc(slices.Clone(items), func(x itemInput) bool { return known[x.Text] })
 			if len(fresh)+len(s.Items) > maxItems {
@@ -963,7 +1137,15 @@ func (st *Store) Start(in StartInput) (s *Session, attached bool, err error) {
 			if val(goal) != "" && s.Goal == "" {
 				s.Goal = val(goal)
 			}
-			unarchive(s)
+			if explicitSM != nil {
+				if err := st.installMachine(s, explicitSM, s.Items[len(s.Items)-len(fresh):]); err != nil {
+					return err
+				}
+			} else if s.StateMachine == nil || s.StateMachine.Source == "derived" {
+				s.StateMachine = deriveStateMachine(s)
+				st.derivedStateMachines.Add(1)
+			}
+			st.unarchiveWithReason(s, "attach")
 			addEvent(s, "attach", "重新关联到这个会话")
 			return nil
 		})
@@ -973,7 +1155,10 @@ func (st *Store) Start(in StartInput) (s *Session, attached bool, err error) {
 		return s, true, err
 	}
 
-	s, err = st.change(id, func(s *Session) error {
+	s, err = st.changeLocked(id, true, func(s *Session) error {
+		if err := s.claimMCP(in.mcp); err != nil {
+			return err
+		}
 		addEvent(s, "created", "登记会话")
 		if len(items) > 0 {
 			for _, x := range items {
@@ -982,19 +1167,21 @@ func (st *Store) Start(in StartInput) (s *Session, attached bool, err error) {
 			addEvent(s, "plan", fmt.Sprintf("写好清单：%d 项", len(items)))
 			st.autoRun(s)
 		}
+		if explicitSM != nil {
+			return st.installMachine(s, explicitSM, nil)
+		}
+		s.StateMachine = deriveStateMachine(s)
+		st.derivedStateMachines.Add(1)
 		return nil
 	})
-	if err != nil {
-		st.mu.Lock()
-		delete(st.sessions, id)
-		st.mu.Unlock()
-	} else {
+	if err == nil {
 		log.Printf("[会话] %s 登记 agent=%s 父会话=%q 工作目录=%q 标题=%q", id, agent, val(parent), val(ws), clip(title, 40))
 	}
 	return s, false, err
 }
 
 type PatchInput struct {
+	mcp                                                 *mcpConn
 	Title, Goal, Workspace, Link, Status, Note, Summary *string
 	Archived                                            *bool
 }
@@ -1032,6 +1219,13 @@ func (st *Store) Patch(id string, in PatchInput) (*Session, error) {
 		return nil, err
 	}
 	return st.change(id, func(s *Session) error {
+		if status != "" {
+			if err := s.claimMCP(in.mcp); err != nil {
+				return err
+			}
+		} else if err := s.checkMCPWriter(in.mcp); err != nil {
+			return err
+		}
 		if title != nil && *title != s.Title {
 			if !slices.Contains(s.TitleHistory, s.Title) {
 				s.TitleHistory = append(s.TitleHistory, s.Title)
@@ -1048,9 +1242,13 @@ func (st *Store) Patch(id string, in PatchInput) (*Session, error) {
 			}
 		}
 		if in.Archived != nil {
-			s.Archived = *in.Archived
+			if !*in.Archived && s.Archived {
+				st.unarchiveWithReason(s, "manual")
+			} else {
+				s.Archived = *in.Archived
+			}
 		} else if status != "" && !isEnded(status) {
-			unarchive(s) // agent 报在跑 / 等你 / 受阻：它回来了
+			st.unarchiveWithReason(s, "status:"+status) // agent 报在跑 / 等你 / 受阻：它回来了
 		}
 		if status == "" {
 			if note != nil {
@@ -1058,50 +1256,73 @@ func (st *Store) Patch(id string, in PatchInput) (*Session, error) {
 			}
 			return nil
 		}
-		changed := st.setSessionStatus(s, status)
-		next := s.StatusNote
-		switch {
-		case status == "running":
-			next = ""
-		case note != nil:
-			next = *note
-		case changed:
-			next = ""
-		}
-		if changed || next != s.StatusNote {
-			extra := next
-			if extra == "" && isEnded(status) {
-				extra = s.Summary
-			}
-			if extra != "" {
-				addEvent(s, status, statusText[status]+"："+extra)
-			} else {
-				addEvent(s, status, statusText[status])
-			}
-		}
-		renewed := !changed && isWaiting(status) && next != s.StatusNote
-		s.StatusNote = next
-		// 已经在等你、又问了新问题：旧卡片算已读，换成新的
-		if renewed {
-			st.markRead(func(n *Notice) bool { return n.SessionID == s.ID && isWaiting(n.Kind) })
-		}
-		// 需要用户知道的状态变化，生成一条通知
-		if def, ok := noticeDefault[status]; ok && (changed || renewed) {
-			text := s.Summary
-			if isWaiting(status) {
-				text = next
-			}
-			if text == "" {
-				text = def
-			}
-			st.pushNotice(s, "", status, "", text)
+		st.reportStatus(s, status, note)
+		if s.StateMachine == nil || s.StateMachine.Source == "derived" {
+			s.StateMachine = deriveStateMachine(s)
 		}
 		return nil
 	})
 }
 
+// Session status, item timers, notices and callbacks must agree regardless
+// of whether this status was reported directly or entered via a graph edge.
+func (st *Store) reportStatus(s *Session, status string, note *string) {
+	changed := st.setSessionStatus(s, status)
+	next := s.StatusNote
+	switch {
+	case status == "running":
+		next = ""
+	case note != nil:
+		next = *note
+	case changed:
+		next = ""
+	}
+	if changed || next != s.StatusNote {
+		extra := next
+		if extra == "" && isEnded(status) {
+			extra = s.Summary
+		}
+		if extra != "" {
+			addEvent(s, status, statusText[status]+"："+extra)
+		} else {
+			addEvent(s, status, statusText[status])
+		}
+	}
+	renewed := !changed && isWaiting(status) && next != s.StatusNote
+	s.StatusNote = next
+	// 已经在等你、又问了新问题：旧卡片算已读，换成新的
+	if renewed {
+		st.markRead(func(n *Notice) bool { return n.SessionID == s.ID && isWaiting(n.Kind) })
+	}
+	// 需要用户知道的状态变化，生成一条通知
+	if def, ok := noticeDefault[status]; ok && (changed || renewed) {
+		text := s.Summary
+		if isWaiting(status) {
+			text = next
+		}
+		if text == "" {
+			text = def
+		}
+		st.pushNotice(s, "", status, "", text)
+	}
+	if changed || renewed {
+		switch {
+		case status == "waiting":
+			st.pendingCallbacks = append(st.pendingCallbacks, CallbackEvent{Event: "session.waiting", At: now(), SessionID: s.ID})
+		case status == "blocked":
+			st.pendingCallbacks = append(st.pendingCallbacks, CallbackEvent{Event: "session.blocked", At: now(), SessionID: s.ID})
+		case isEnded(status):
+			st.pendingCallbacks = append(st.pendingCallbacks, CallbackEvent{Event: "session.ended", At: now(), SessionID: s.ID, Reason: status})
+		}
+	}
+}
+
 // ReplacePlan 重发完整清单：文字相同的条目保留原状态和耗时
 func (st *Store) ReplacePlan(id string, raw []json.RawMessage, byUser bool) (*Session, error) {
+	return st.ReplacePlanWithSM(id, raw, nil, byUser)
+}
+
+func (st *Store) ReplacePlanWithSM(id string, raw []json.RawMessage, rawSM json.RawMessage, byUser bool, source ...*mcpConn) (*Session, error) {
 	if raw == nil {
 		return nil, bad("缺少 items")
 	}
@@ -1109,7 +1330,17 @@ func (st *Store) ReplacePlan(id string, raw []json.RawMessage, byUser bool) (*Se
 	if err != nil {
 		return nil, err
 	}
+	explicitSM, err := parseStateMachine(rawSM)
+	if err != nil {
+		st.rejectedStateMachines.Add(1)
+		return nil, err
+	}
 	return st.change(id, func(s *Session) error {
+		if !byUser {
+			if err := s.claimMCP(source...); err != nil {
+				return err
+			}
+		}
 		pool := slices.Clone(s.Items)
 		reserved := map[string]bool{}
 		for _, x := range inputs {
@@ -1121,6 +1352,7 @@ func (st *Store) ReplacePlan(id string, raw []json.RawMessage, byUser bool) (*Se
 			}
 		}
 		next := make([]*Item, 0, len(inputs))
+		var changedBindings []*Item
 		added := 0
 		for _, x := range inputs {
 			k := slices.IndexFunc(pool, func(it *Item) bool {
@@ -1130,7 +1362,9 @@ func (st *Store) ReplacePlan(id string, raw []json.RawMessage, byUser bool) (*Se
 				return it.Text == x.Text && !reserved[it.ID]
 			})
 			if k < 0 {
-				next = append(next, newItem(s, x))
+				it := newItem(s, x)
+				next = append(next, it)
+				changedBindings = append(changedBindings, it)
 				added++
 				continue
 			}
@@ -1138,6 +1372,9 @@ func (st *Store) ReplacePlan(id string, raw []json.RawMessage, byUser bool) (*Se
 			before := *it
 			pool = slices.Delete(pool, k, k+1)
 			it.Group = x.Group // 重发清单时可以重新分模块
+			if x.StateID != "" || explicitSM != nil {
+				it.StateID = x.StateID
+			}
 			it.Text = x.Text
 			if x.Status != "" {
 				setItemStatus(s, it, x.Status)
@@ -1152,11 +1389,24 @@ func (st *Store) ReplacePlan(id string, raw []json.RawMessage, byUser bool) (*Se
 				reportItemResult(it, *x.Result)
 			}
 			recordItemUpdate(it, before)
+			if it.Status != before.Status || it.StateID != before.StateID {
+				changedBindings = append(changedBindings, it)
+			}
 			next = append(next, it)
+		}
+		if explicitSM == nil && s.StateMachine != nil && s.StateMachine.Source == "explicit" {
+			itemStateIDs := make([]string, len(next))
+			for i, it := range next {
+				itemStateIDs[i] = it.StateID
+			}
+			if err := validateStateMachine(s.StateMachine, itemStateIDs); err != nil {
+				st.rejectedStateMachines.Add(1)
+				return err
+			}
 		}
 		first := len(s.Items) == 0
 		s.Items = next
-		unarchive(s)
+		st.unarchiveWithReason(s, "plan")
 		st.resumeOnProgress(s, byUser)
 		if first {
 			addEvent(s, "plan", fmt.Sprintf("写好清单：%d 项", len(next)))
@@ -1164,11 +1414,26 @@ func (st *Store) ReplacePlan(id string, raw []json.RawMessage, byUser bool) (*Se
 			addEvent(s, "plan", fmt.Sprintf("调整清单：新增 %d，移除 %d，共 %d 项", added, len(pool), len(next)))
 		}
 		st.autoRun(s)
+		if explicitSM != nil {
+			return st.installMachine(s, explicitSM, changedBindings)
+		}
+		if s.StateMachine == nil || s.StateMachine.Source == "derived" {
+			for _, x := range inputs {
+				if x.StateID != "" {
+					st.rejectedStateMachines.Add(1)
+					return bad("items.stateId 需要提供 stateMachine")
+				}
+			}
+			s.StateMachine = deriveStateMachine(s)
+			st.derivedStateMachines.Add(1)
+		} else {
+			return st.advanceBindings(s, changedBindings)
+		}
 		return nil
 	})
 }
 
-func (st *Store) AppendItems(id string, raw []json.RawMessage, text *string, byUser bool) (*Session, error) {
+func (st *Store) AppendItems(id string, raw []json.RawMessage, text *string, byUser bool, source ...*mcpConn) (*Session, error) {
 	var inputs []itemInput
 	if raw != nil {
 		var err error
@@ -1188,13 +1453,35 @@ func (st *Store) AppendItems(id string, raw []json.RawMessage, text *string, byU
 		inputs = []itemInput{{Text: t}}
 	}
 	return st.change(id, func(s *Session) error {
+		if !byUser {
+			if err := s.claimMCP(source...); err != nil {
+				return err
+			}
+		}
 		if len(s.Items)+len(inputs) > maxItems {
 			return bad("清单最多 %d 条", maxItems)
+		}
+		if s.StateMachine != nil && s.StateMachine.Source == "explicit" {
+			for i, x := range inputs {
+				if x.StateID != "" {
+					if _, ok := stateNodeByID(s.StateMachine, x.StateID); !ok {
+						st.rejectedStateMachines.Add(1)
+						return bad("items[%d].stateId 引用了不存在的状态：%s", i, x.StateID)
+					}
+				}
+			}
+		} else {
+			for i, x := range inputs {
+				if x.StateID != "" {
+					st.rejectedStateMachines.Add(1)
+					return bad("items[%d].stateId 需要先定义显式 stateMachine", i)
+				}
+			}
 		}
 		if isEnded(s.Status) {
 			st.wake(s)
 		}
-		unarchive(s)
+		st.unarchiveWithReason(s, "append")
 		st.resumeOnProgress(s, byUser)
 		texts := make([]string, len(inputs))
 		for i, x := range inputs {
@@ -1203,14 +1490,22 @@ func (st *Store) AppendItems(id string, raw []json.RawMessage, text *string, byU
 		}
 		addEvent(s, "plan", fmt.Sprintf("追加 %d 项：%s", len(inputs), strings.Join(texts, "；")))
 		st.autoRun(s)
+		if s.StateMachine == nil || s.StateMachine.Source == "derived" {
+			s.StateMachine = deriveStateMachine(s)
+		} else {
+			return st.advanceBindings(s, s.Items[len(s.Items)-len(inputs):])
+		}
 		return nil
 	})
 }
 
 type ItemPatch struct {
+	mcp                                  *mcpConn
 	Status, Note, Text, Result, Evidence *string
-	ExactID                              bool `json:"-"`
-	ByUser                               bool `json:"-"` // 用户在界面上手动改的（请求带 X-Tick-User），不算 agent 回来干活
+	StateEvent                           *string `json:"event"`
+	StateID                              *string `json:"stateId"`
+	ExactID                              bool    `json:"-"`
+	ByUser                               bool    `json:"-"` // 用户在界面上手动改的（请求带 X-Tick-User），不算 agent 回来干活
 }
 
 // resumeOnProgress agent 在“等你 / 受阻”时又报了进度（勾完、跳过一条，改了清单）：说明用户已经回答、它接着干了，
@@ -1245,10 +1540,28 @@ func (st *Store) PatchItem(id, ref string, in ItemPatch) (*Session, error) {
 	if err != nil {
 		return nil, err
 	}
-	if in.Status == nil && note == nil && text == nil && in.Result == nil && evidence == nil {
-		return nil, bad("至少更新 status、note、text、result 或 evidence 一项")
+	stateEvent, err := field(in.StateEvent, "event", maxGroup)
+	if err != nil {
+		return nil, err
+	}
+	if stateEvent != nil && *stateEvent == "" {
+		return nil, bad("event 不能为空")
+	}
+	stateID, err := field(in.StateID, "stateId", maxID)
+	if err != nil {
+		return nil, err
+	}
+	if in.Status == nil && note == nil && text == nil && in.Result == nil && evidence == nil && stateEvent == nil && stateID == nil {
+		return nil, bad("至少更新 status、note、text、result、evidence、event 或 stateId 一项")
 	}
 	return st.change(id, func(s *Session) error {
+		if !in.ByUser && (status != "" || stateEvent != nil) {
+			if err := s.claimMCP(in.mcp); err != nil {
+				return err
+			}
+		} else if err := s.checkMCPWriter(in.mcp); err != nil {
+			return err
+		}
 		var it *Item
 		if n, err := strconv.Atoi(ref); err == nil && !in.ExactID {
 			if n >= 1 && n <= len(s.Items) {
@@ -1261,17 +1574,34 @@ func (st *Store) PatchItem(id, ref string, in ItemPatch) (*Session, error) {
 			return &apiError{404, fmt.Sprintf("没有条目 %s（清单共 %d 项）", ref, len(s.Items))}
 		}
 		before := *it
+		if stateID != nil {
+			if s.StateMachine == nil || s.StateMachine.Source != "explicit" {
+				st.rejectedStateMachines.Add(1)
+				return bad("stateId 需要会话定义了显式 stateMachine")
+			}
+			if *stateID != "" {
+				if _, ok := stateNodeByID(s.StateMachine, *stateID); !ok {
+					st.rejectedStateMachines.Add(1)
+					return bad("stateId 引用了不存在的状态：%s", *stateID)
+				}
+			}
+			it.StateID = *stateID
+		}
 		// agent 开始做某条，说明它已经回到工作状态；等你的时候直接勾完 / 跳过一条也是
-		if status == "doing" && isPaused(s.Status) {
-			st.wake(s)
-		} else if status == "done" || status == "skipped" {
-			st.resumeOnProgress(s, in.ByUser)
-		} else if status != "" && status != "todo" && s.Status == "planning" {
-			st.setSessionStatus(s, "running")
+		// A declared retry may start from a terminal node. Resolve the event
+		// before any automatic restart can move its source back to initial.
+		if stateEvent == nil {
+			if status == "doing" && isPaused(s.Status) {
+				st.wake(s)
+			} else if status == "done" || status == "skipped" {
+				st.resumeOnProgress(s, in.ByUser)
+			} else if status != "" && status != "todo" && s.Status == "planning" {
+				st.setSessionStatus(s, "running")
+			}
 		}
 		// 勾选进度说明会话还在推进（结束后的补勾不算）
 		if status != "" && status != "todo" && !isEnded(s.Status) {
-			unarchive(s)
+			st.unarchiveWithReason(s, "item")
 		}
 		if text != nil {
 			it.Text = *text
@@ -1300,7 +1630,46 @@ func (st *Store) PatchItem(id, ref string, in ItemPatch) (*Session, error) {
 		if status == "doing" {
 			it.UpdatedAt = now()
 		} // 显式重复 doing 是 agent 确认仍执行
+		message := ""
+		if note != nil {
+			message = *note
+		}
+		if stateEvent != nil {
+			return st.transition(s, *stateEvent, "", "item:"+it.ID, message)
+		}
+		if sm := s.StateMachine; sm != nil && sm.Source == "explicit" {
+			if (status == "doing" || status == "blocked") && it.StateID != "" && it.StateID != sm.Current {
+				return st.transition(s, "", it.StateID, "item:"+it.ID, message)
+			}
+		} else {
+			s.StateMachine = deriveStateMachine(s)
+		}
 		return nil
+	})
+}
+
+// Transition explicitly triggers a state machine edge on a session.
+func (st *Store) Transition(id, event, toState, note string, source ...*mcpConn) (*Session, error) {
+	ev, err := field(&event, "event", maxGroup)
+	if err != nil {
+		return nil, err
+	}
+	to, err := field(&toState, "to", maxID)
+	if err != nil {
+		return nil, err
+	}
+	if *ev == "" && *to == "" {
+		return nil, bad("缺少 event 或 to 目标状态")
+	}
+	text, err := field(&note, "note", maxNote)
+	if err != nil {
+		return nil, err
+	}
+	return st.change(id, func(s *Session) error {
+		if err := s.claimMCP(source...); err != nil {
+			return err
+		}
+		return st.transition(s, *ev, *to, "explicit", *text)
 	})
 }
 
@@ -1346,6 +1715,9 @@ func (st *Store) DeleteItem(id, ref string) (*Session, error) {
 		}
 		addEvent(s, "plan", fmt.Sprintf("删掉 #%d %s", k+1, s.Items[k].Text))
 		s.Items = slices.Delete(s.Items, k, k+1)
+		if s.StateMachine == nil || s.StateMachine.Source == "derived" {
+			s.StateMachine = deriveStateMachine(s)
+		}
 		return nil
 	})
 }
@@ -1362,6 +1734,7 @@ func (st *Store) Log(id string, text *string) (*Session, error) {
 }
 
 type NotifyInput struct {
+	mcp                                 *mcpConn
 	SessionID, Agent, Kind, Title, Text *string
 }
 
@@ -1385,6 +1758,10 @@ func (st *Store) Notify(in NotifyInput) (*Notice, error) {
 	var n Notice
 	if sid != nil && *sid != "" {
 		_, err = st.change(*sid, func(s *Session) error {
+			if err := s.checkMCPWriter(in.mcp); err != nil {
+				return err
+			}
+			st.unarchiveWithReason(s, "notice")
 			n = *st.pushNotice(s, "", kind, "", text)
 			addEvent(s, "notice", "通知："+text)
 			return nil
@@ -1455,4 +1832,25 @@ func (st *Store) ReadNotices(in ReadInput) (int, error) {
 		return nil
 	})
 	return count, err
+}
+
+func (st *Store) Diagnostics(cm *CallbackManager) DiagnosticsSnapshot {
+	snap := DiagnosticsSnapshot{
+		RejectedStateMachines: st.rejectedStateMachines.Load(),
+		RejectedTransitions:   st.rejectedTransitions.Load(),
+		DerivedStateMachines:  st.derivedStateMachines.Load(),
+		ExplicitStateMachines: st.explicitStateMachines.Load(),
+		AutoArchivedCount:     st.autoArchivedCount.Load(),
+		RecalledCount:         st.recalledCount.Load(),
+		SSEDroppedFrames:      st.sseDroppedFrames.Load(),
+	}
+	if cm != nil {
+		snap.CallbacksSent = cm.sent.Load()
+		snap.CallbacksFailed = cm.failed.Load()
+		snap.CallbacksDropped = cm.dropped.Load()
+		cm.lastErrMu.Lock()
+		snap.LastCallbackError = cm.lastErr
+		cm.lastErrMu.Unlock()
+	}
+	return snap
 }

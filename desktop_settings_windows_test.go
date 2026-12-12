@@ -10,16 +10,14 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
-
-	webview2 "github.com/jchv/go-webview2"
 )
 
 func TestAutoArchiveSettingDefaultsPersistsAndRollsBackOnError(t *testing.T) {
 	tr, _ := settingsTestTray(t)
-	if tr.f.set.AutoArchive || tr.state().AutoArchive {
-		t.Fatal("auto archive must default off")
+	if tr.f.set.NoAutoArchive || !tr.state().AutoArchive || !tr.srv.store.ArchivePolicy().Enabled {
+		t.Fatal("auto archive must default on")
 	}
-	if _, err := tr.applySetting("autoarchive", true, ""); err != nil {
+	if _, err := tr.applySetting("autoarchive", false, ""); err != nil {
 		t.Fatal(err)
 	}
 	b, err := os.ReadFile(tr.f.file)
@@ -30,15 +28,15 @@ func TestAutoArchiveSettingDefaultsPersistsAndRollsBackOnError(t *testing.T) {
 	if err := json.Unmarshal(b, &restored); err != nil {
 		t.Fatal(err)
 	}
-	if !restored.AutoArchive || !tr.state().AutoArchive {
-		t.Fatal("enabled state not persisted and exposed")
+	if !restored.NoAutoArchive || tr.state().AutoArchive || tr.srv.store.ArchivePolicy().Enabled {
+		t.Fatal("disabled state not persisted and exposed")
 	}
 	tr.f.file = t.TempDir()
-	if _, err := tr.applySetting("autoarchive", false, ""); err == nil {
+	if _, err := tr.applySetting("autoarchive", true, ""); err == nil {
 		t.Fatal("settings write error was swallowed")
 	}
-	if !tr.f.set.AutoArchive {
-		t.Fatal("failed write changed enabled preference")
+	if !tr.f.set.NoAutoArchive {
+		t.Fatal("failed write changed disabled preference")
 	}
 }
 
@@ -72,14 +70,14 @@ func TestMarqueeSettingDefaultsOffPersistsAndRollsBackOnError(t *testing.T) {
 
 func TestMarqueeIgnoresItemCardsAndDisabledSwitch(t *testing.T) {
 	tr, _ := settingsTestTray(t)
-	before := len(theMarquee.queue)
-	tr.f.marquee("done", `{"kind":"done"}`) // 开关默认关
-	if len(theMarquee.queue) != before || theMarquee.opening {
+	a := &desktopApp{f: tr.f, views: make(map[string]*nativeView)}
+	a.marquee(&Notice{Kind: "done"}) // 开关默认关
+	if len(a.views) != 0 {
 		t.Fatal("disabled marquee must not queue or open a window")
 	}
 	tr.f.set.Marquee = true
-	tr.f.marquee("item", `{"kind":"item"}`) // 勾一项不上屏幕
-	if len(theMarquee.queue) != before || theMarquee.opening {
+	a.marquee(&Notice{Kind: "item"}) // 勾一项不上屏幕
+	if len(a.views) != 0 {
 		t.Fatal("item cards must not reach the marquee")
 	}
 }
@@ -121,10 +119,10 @@ func TestNotificationDisplaySettingsPersistIndependentlyAndRollback(t *testing.T
 
 // Only Dispatch is used. No WebView, sound playback, registry write, or restart runs.
 type settingsQueueView struct {
-	webview2.WebView
 	queue chan func()
 }
 
+func (w *settingsQueueView) Terminate()         {}
 func (w *settingsQueueView) Dispatch(fn func()) { w.queue <- fn }
 
 func settingsTestTray(t *testing.T) (*tray, *settingsQueueView) {

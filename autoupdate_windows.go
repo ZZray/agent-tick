@@ -7,6 +7,8 @@ package main
 
 import (
 	"log"
+	"os"
+	"path/filepath"
 	"sync/atomic"
 	"time"
 
@@ -108,4 +110,16 @@ func (u *updater) loop() {
 		}
 		time.Sleep(12 * time.Hour)
 	}
+}
+
+// relaunch 启动新版本的自己，旧进程随后退出；新进程会等端口空出来（TICK_RESTART=1）
+func relaunch() error {
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	// 带上原来的启动参数（-port、-data），不然换了端口或数据目录的实例会以默认设置起来
+	cmd := execCommand(filepath.Clean(exe), os.Args[1:]...)
+	cmd.Env = append(os.Environ(), "TICK_RESTART=1")
+	return cmd.Start()
 }

@@ -5,20 +5,67 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   test:
     strategy:
       matrix:
         os: [windows-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      - run: go vet ./...
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Build Windows Native Shell without WebView
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          cargo fmt --manifest-path native/Cargo.toml --check
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ./scripts/build-native.ps1
+          if (go list -deps . | Select-String -Pattern 'go-webview2') { throw 'WebView dependency' }
+          if (cargo tree --locked --manifest-path native/Cargo.toml | Select-String -Pattern 'webview2-com|nsh-js') { throw 'NSH WebView or JS feature' }
+      - name: Go vet
+        run: go vet ./...
         env:
           CGO_ENABLED: "0"
-      - run: go test -count=1 ./...
+      - name: Go test (race on Linux)
+        if: runner.os == 'Linux'
+        run: go test -race -count=1 ./...
+        env:
+          CGO_ENABLED: "1"
+      - name: Go test (Windows)
+        if: runner.os == 'Windows'
+        run: go test -count=1 ./...
         env:
           CGO_ENABLED: "0"
+      - name: Staticcheck
+        run: go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
+      - name: Screen SSE and MCP schemas
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          npm install --ignore-scripts --no-save --prefix "$RUNNER_TEMP/screen" playwright-core@1.56.1 ajv@8.17.1
+          export NODE_PATH="$RUNNER_TEMP/screen/node_modules"
+          export TICK_TEST_CHROME="$(command -v google-chrome)"
+          test -n "$TICK_TEST_CHROME"
+          TICK_SCREEN_SHOT="$RUNNER_TEMP/sse-screen.png" go test -v -count=1 -run '^TestScreenBrowserSSE$' .
+      - uses: actions/upload-artifact@v4
+        if: failure() && runner.os == 'Linux'
+        with:
+          name: screen-sse
+          path: ${{ runner.temp }}/sse-screen.png
+          if-no-files-found: ignore
+      - name: Type-check state machine
+        run: npx --yes --package typescript@5.9.3 tsc --noEmit
+      - name: Frontend unit & state machine tests
+        run: node --test web/*.test.cjs
+      - name: Contract sync & JS syntax verification
+        run: node scripts/check_contracts.mjs

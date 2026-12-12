@@ -718,7 +718,7 @@ func TestLatestReleaseFallback(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.URL.Path == "/repos/o/r/releases/latest":
-			http.Error(w, `{"message":"API rate limit exceeded"}`, 403)
+			http.Error(w, `{"message":"API rate limit exceeded"}`, http.StatusForbidden)
 		case r.URL.Path == "/o/r/releases/latest" && published:
 			http.Redirect(w, r, "/o/r/releases/tag/v9.9.9", http.StatusFound)
 		case r.URL.Path == "/o/r/releases/latest":
@@ -830,7 +830,7 @@ func TestMCPFlow(t *testing.T) {
 	for _, x := range list["result"].(map[string]any)["tools"].([]any) {
 		names = append(names, x.(map[string]any)["name"].(string))
 	}
-	if strings.Join(names, ",") != "tick_start,tick_rename,tick_plan,tick_item,tick_pause,tick_notify,tick_finish,tick_show" {
+	if strings.Join(names, ",") != "tick_start,tick_rename,tick_plan,tick_item,tick_transition,tick_pause,tick_notify,tick_finish,tick_show,tick_list" {
 		t.Fatalf("工具列表：%v", names)
 	}
 	if m, _ := h.mcp(sess, "foo/bar", nil, 3); num(m["error"].(map[string]any)["code"]) != -32601 {

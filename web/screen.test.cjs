@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
+const TickStateMachine = require('./state-machine.js');
 const html = fs.readFileSync(process.env.TICK_HTML || path.join(__dirname, 'index.html'), 'utf8');
 const source = html.slice(html.indexOf('// 会话树与归档：'), html.indexOf('// 共享归档结束。')) + html.slice(html.indexOf('const CV_GAP'), html.indexOf('// 面板设置留在侧栏 morph 之外'));
 const MIN = 60000;
@@ -11,6 +12,7 @@ const NOW = 100 * MIN;
 function screen(sessions = []) {
   const byId = new Map(sessions.map(s => [s.id, s]));
   const ctx = {
+    TickStateMachine,
     document: { querySelector: () => null, querySelectorAll: () => [], documentElement: {} },
     innerWidth: 1920, innerHeight: 1200,
     store: { get: (_, d) => d, set: () => {} },
@@ -26,12 +28,16 @@ function screen(sessions = []) {
     isDormant: s => s.status === 'running' && s.updatedAt < NOW - 30 * MIN,
     lastSign: s => s.updatedAt,
     byOrder: (a, b) => b.createdAt - a.createdAt,
+    tr: s => String(s ?? ''),
+    agentOf: a => ({ name: a || 'Agent', mark: (a || 'Ag').slice(0, 2), color: '#4cb782' }),
+    sicon: k => `<svg class="ic ${k || ''}"></svg>`,
+    elapsed: () => 0,
     sessionRow: s => `<div class="s" data-sid="${s.id}">${s.title}</div>`, sweeper: () => () => false, short: () => '1m',
     itemsToday: () => 3, S: { conn: 'live', sessions: byId, open: new Set() },
     root: { querySelector: () => null }, RM: { matches: true }, EASE_OUT: 'ease-out', EN: false, Date,
     morph: (_, markup) => { ctx.markup = markup; return []; }, settle: () => {}, schedule: () => {},
     esc: s => String(s ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('"', '&quot;'),
-    IC: { logo: '' }, scrTimeOverride: null,
+    IC: { logo: '', chev: '', x: '×' }, scrTimeOverride: null,
     setTimeout: () => 0, clearTimeout: () => {},
   };
   vm.createContext(ctx);
@@ -58,16 +64,18 @@ function screenEvents(ctx) {
   return { intervals, fire(name, extra = {}) { const event = { target: { closest: () => null }, preventDefault() {}, stopPropagation() {}, detail: 0, ...extra }; for (const fn of listeners.get(name) || []) fn(event); return event; } };
 }
 
-test('canvas HUD keeps common controls below the canvas and moves occasional actions to an upward menu', () => {
+test('canvas HUD keeps common controls below the canvas and top header holds task & archive capsules with zero side rail', () => {
   const task = { id: 'a', title: '<Task> ' + 'long title '.repeat(30), status: 'running', updatedAt: NOW, items: [{ id: 'i', text: 'now', status: 'doing' }] };
-  const ctx = screen([task]); ctx.renderScreen();
+  const archived = { id: 'arch1', title: 'Archived Work', status: 'done', archived: true, updatedAt: NOW - 5 * MIN, items: [] };
+  const ctx = screen([task, archived]); ctx.renderScreen();
   const header = ctx.markup.match(/<header class="scr-h">([\s\S]*?)<\/header>/)[1];
-  assert.doesNotMatch(header, /scr-title/, 'the expanded rail carries the selected title, so the header keeps only global numbers');
-  assert.match(ctx.markup, /cv-rail-task[^>]*aria-pressed="true"[^>]*data-tip="&lt;Task>/);
+  assert.doesNotMatch(ctx.markup, /scr-side|cv-rail/, 'zero permanent left-sidebar DOM on the big screen');
+  assert.match(header, /class="cv-task-pill" data-cv="tasks-toggle"[^>]*data-tip="&lt;Task>/);
+  assert.match(header, /class="cv-archive-pill" data-cv="archive-toggle"[\s\S]*>1<\/b>/);
   assert.match(header, /<b class="num">0%<\/b>总进度/);
   assert.match(header, /scr-kpi zero[^>]*data-tip="没有要你处理的"><b class="num">0<\/b>等你/, 'zero waits keep the same number rhythm and explain themselves in the tip');
   assert.match(header, /scr-clk[\s\S]*data-scr-clk[\s\S]*data-scr-date/, 'time and date stay in the top-right header');
-  assert.match(ctx.markup, /<aside class="scr-side">[\s\S]*<\/aside>\s*<main class="scr-main">\s*<header class="scr-h">[\s\S]*<div class="cv-stage">/, 'inverted-L shell: side column, then an inset panel whose header sits above the canvas stage');
+  assert.match(ctx.markup, /<main class="scr-main">\s*<header class="scr-h">[\s\S]*<div class="cv-stage">/, 'full-viewport canvas shell without left sidebar');
   assert.doesNotMatch(header, /cv-tools|data-cv="(out|in|arrange|overview|direction)"/);
   assert.match(ctx.markup, /class="cv-hud"/);
   for (const action of ['out', 'reset-zoom', 'in', 'fit', 'follow', 'minimap', 'more']) assert.match(ctx.markup, new RegExp(`data-cv="${action}"`));
@@ -110,91 +118,83 @@ test('safe viewport avoids the HUD and details while narrow layouts keep a scrol
   assert.doesNotMatch(html, /\.cv-hud\[data-obscured\]/);
 });
 
-test('task rail collapses to rings, remembers the choice, and [ ] cycle roots without moving nodes', () => {
+test('task and archive header popovers toggle transiently, support T / [ / ] / Esc shortcuts, and preserve canvas coordinates', async () => {
   const tasks = ['a', 'b', 'c'].map((id, i) => ({ id, status: 'running', title: `${id} root`, updatedAt: NOW, createdAt: i, items: [{ id: 'x', text: `${id} now`, status: 'doing' }] }));
-  const ctx = screen(tasks), events = screenEvents(ctx); ctx.run("CV.focusSid='a'"); ctx.renderScreen();
-  assert.doesNotMatch(ctx.markup, /class="cv-rail" data-compact/);
-  assert.match(ctx.markup, /<span class="cv-rail-meta"><span>a now<\/span><\/span>/, 'expanded rows show the current step in grey without repeating the running status');
-  events.fire('click', { target: { closest: s => s === '[data-cv]' ? { dataset: { cv: 'rail' } } : null } });
-  assert.equal(ctx.run('CV.railCompact'), true); ctx.renderScreen();
-  assert.match(ctx.markup, /class="cv-rail" data-compact/);
-  assert.match(ctx.markup.match(/<header class="scr-h">([\s\S]*?)<\/header>/)[1], /scr-title[^>]*data-tip="a root"/, 'a collapsed rail moves the selected title into the header');
-  let saved; ctx.store.set = (_, v) => { saved = v; };
-  const timer = ctx.setTimeout; ctx.setTimeout = fn => { fn(); return 0; }; ctx.cvSave(); ctx.setTimeout = timer;
-  assert.equal(saved.railCompact, true);
-  ctx.store.get = () => ({ railCompact: true }); ctx.cvLoad(); assert.equal(ctx.run('CV.railCompact'), true);
-  ctx.store.get = () => ({}); ctx.cvLoad(); assert.equal(ctx.run('CV.railCompact'), false);
-  ctx.innerWidth = 900; ctx.renderScreen();
-  assert.match(ctx.markup, /class="cv-rail" data-compact/);
-  assert.match(ctx.markup, /data-cv="rail"/, 'narrow windows retain a touch-accessible temporary expansion button');
-  ctx.innerWidth = 1920; ctx.renderScreen();
+  const archived = { id: 'z', status: 'done', archived: true, title: 'archived one', updatedAt: NOW - 3 * MIN, createdAt: -1, items: [] };
+  const ctx = screen([...tasks, archived]), events = screenEvents(ctx);
+  let recallResp = { sessions: [{ ...archived, archived: false }] };
+  ctx.fetch = async (url, init) => {
+    ctx.lastFetch = { url, init };
+    return { ok: true, json: async () => recallResp };
+  };
+  ctx.ingest = s => ctx.S.sessions.set(s.id, s);
+  ctx.run("CV.focusSid='a'"); ctx.renderScreen();
+  assert.doesNotMatch(ctx.markup, /cv-tasks-pop|cv-archived-pop/);
+  events.fire('keydown', { key: 't' });
+  assert.equal(ctx.run('CV.tasksOpen'), true);
+  ctx.renderScreen();
+  assert.match(ctx.markup, /class="cv-pop cv-tasks-pop"[\s\S]*data-cv="root" data-owner-id="a" aria-pressed="true"/);
+  events.fire('keydown', { key: 'Escape' });
+  assert.equal(ctx.run('CV.tasksOpen'), false);
+  assert.equal(ctx.closed, undefined, 'Escape closes transient popovers before closing the screen');
+  events.fire('click', { target: { closest: s => s === '[data-cv]' ? { dataset: { cv: 'archive-toggle' } } : null } });
+  assert.equal(ctx.run('CV.archivedOpen'), true);
+  ctx.renderScreen();
+  assert.match(ctx.markup, /class="cv-pop cv-archived-pop"[\s\S]*data-cv="recall" data-owner-id="z"/);
+  events.fire('click', { target: { closest: s => s === '[data-cv]' ? { dataset: { cv: 'recall', ownerId: 'z' } } : null } });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(ctx.run('ARCHIVE.error'), '');
+  assert.equal(ctx.lastFetch.url, '/api/sessions/z/archive');
+  assert.deepEqual(JSON.parse(ctx.lastFetch.init.body), { archived: false });
+  assert.equal(ctx.run('CV.recallBanner.id'), 'z');
+
   ctx.run(`CV.pos=new Map([['a',{x:0,y:0}],['b',{x:0,y:400}],['c',{x:0,y:800}]])`);
   const positions = plain(ctx.run('[...CV.pos]'));
-  ctx.document.querySelectorAll = s => s === '.cv-rail-task' ? ['a', 'b', 'c'].map(id => ({ dataset: { ownerId: id } })) : [];
-  ctx.document.querySelector = s => s === '.cv-rail-task[aria-pressed="true"]' ? { dataset: { ownerId: ctx.run('CV.focusSid') } } : null;
   ctx.run("CV.focusSid='a'");
-  const order = [']', ']', ']', '['].map(key => { events.fire('keydown', { key }); return ctx.run('CV.focusSid'); });
-  assert.deepEqual(order, ['b', 'c', 'a', 'c']);
+  const order = [']', ']', '['].map(key => { events.fire('keydown', { key }); return ctx.run('CV.focusSid'); });
+  assert.deepEqual(order, ['b', 'c', 'b']);
   assert.deepEqual(plain(ctx.run('[...CV.pos]')), positions);
 });
 
-test('temporary rail expansion preserves the camera and preference, supports keyboard and narrow touch', () => {
-  const ctx = screen(), events = screenEvents(ctx);
-  const attributes = new Set(), side = { toggleAttribute: (key, on) => on ? attributes.add(key) : attributes.delete(key), matches: () => false };
-  const button = { setAttribute() {}, focus() {} };
-  const target = { closest: selector => selector === '.scr-side' ? side : null, matches: selector => selector === ':focus-visible' };
-  ctx.document.querySelector = selector => selector === '.scr-side' ? side : selector === '[data-cv="rail"]' ? button : null;
-  ctx.run('CV.railCompact=true; CV.view={x:211,y:137,z:1.2}');
-  const before = plain(ctx.run('CV.view'));
-  let saved = 0; ctx.store.set = () => { saved++; };
-  events.fire('pointerover', { target, relatedTarget: null, pointerType: 'mouse' });
-  assert.equal(ctx.run('CV.railPeek'), true); assert.ok(attributes.has('data-peek'));
-  assert.equal(ctx.run('CV.railCompact'), true); assert.equal(saved, 0); assert.deepEqual(plain(ctx.run('CV.view')), before);
-  events.fire('pointerout', { target, relatedTarget: null });
-  assert.equal(ctx.run('CV.railPeek'), false);
-  events.fire('focusin', { target }); assert.equal(ctx.run('CV.railPeek'), true);
-  events.fire('keydown', { key: 'Escape', target });
-  assert.equal(ctx.run('CV.railPeek'), false); assert.equal(ctx.closed, undefined, 'Escape closes the floating rail before the screen');
-  events.fire('focusin', { target }); assert.equal(ctx.run('CV.railPeek'), false, 'restoring toggle focus after Escape does not reopen it');
-  events.fire('focusout', { target, relatedTarget: null });
-  events.fire('focusin', { target }); assert.equal(ctx.run('CV.railPeek'), true);
-  events.fire('focusout', { target, relatedTarget: null });
-  ctx.innerWidth = 900;
-  const clickTarget = { closest: selector => selector === '[data-cv]' ? { dataset: { cv: 'rail' } } : null };
-  events.fire('click', { target: clickTarget }); assert.equal(ctx.run('CV.railPeek'), true);
-  events.fire('click', { target: clickTarget }); assert.equal(ctx.run('CV.railPeek'), false);
-  assert.equal(ctx.run('CV.railCompact'), true); assert.equal(saved, 0); assert.deepEqual(plain(ctx.run('CV.view')), before);
-  assert.match(html, /\.scr-side\[data-compact\]\[data-peek\] \.scr-side-inner\{width:/, 'only the inner floating surface grows');
-  assert.doesNotMatch(html, /\.scr-side\[data-compact\]\[data-peek\]\{[^}]*width:/, 'the column that owns the canvas geometry stays fixed');
-});
-
-test('rail animation ignores repeated direction, reverses from the visible frame, and cancels for reduced motion', async () => {
-  const ctx=screen(), attrs=new Set(), animations=[];
-  const inner={animate(frames){const a={frames,cancelled:false,cancel(){this.cancelled=true;},finished:Promise.resolve()};animations.push(a);return a;}};
-  const side={querySelector:()=>inner,hasAttribute:name=>attrs.has(name),toggleAttribute:(name,on)=>on?attrs.add(name):attrs.delete(name)};
-  ctx.document.querySelector=s=>s==='.scr-side'?side:null;ctx.RM.matches=false;ctx.getComputedStyle=()=>({clipPath:'inset(0px 40px 0px 0px)'});ctx.run('CV.railCompact=true');
-  ctx.cvSetRailPeek(true);ctx.cvSetRailPeek(true);assert.equal(animations.length,1,'same-direction pointer and focus events do not restart');
-  await Promise.resolve();ctx.cvSetRailPeek(true);assert.equal(animations.length,1,'Tab within an expanded sidebar does not flash closed');
-  ctx.cvSetRailPeek(false);ctx.cvSetRailPeek(true);assert.equal(animations[1].cancelled,true);assert.equal(animations[2].frames[0].clipPath,'inset(0px 40px 0px 0px)');
-  ctx.RM.matches=true;ctx.cvSetRailPeek(true);assert.equal(animations[2].cancelled,true);assert.equal(ctx.run('CV.railAnimation'),null);assert.ok(attrs.has('data-peek'));
-});
-
-test('ancestor and child module cards describe the actual current descendant step', () => {
-  const owner = { id: 'p', title: 'API验收', status: 'running', updatedAt: NOW, items: [
-    { id: 'old', group: '验证', text: '环境检查', status: 'done' },
-    { id: 'current', group: '验证 / 二维处理', text: '调用FFT并核对输出维度', status: 'doing' },
-    { id: 'future', group: '验证 / 谱图分析', text: '未来分析', status: 'todo' },
-  ] };
+test('state machine nodes show stage kind, step progress and detail transition history safely', () => {
+  const owner = {
+    id: 'p',
+    title: '状态机验收',
+    status: 'running',
+    updatedAt: NOW,
+    items: [
+      { id: 'i1', stateId: 'init', text: '环境检查', status: 'done' },
+      { id: 'i2', stateId: 'verify', text: '调用 <FFT> 验证', status: 'doing' },
+    ],
+    stateMachine: {
+      initial: 'init',
+      current: 'verify',
+      source: 'explicit',
+      states: [
+        { id: 'init', label: '初始化', kind: 'initial' },
+        { id: 'verify', label: '验证阶段', kind: 'normal' },
+        { id: 'done', label: '交付完成', kind: 'terminal' },
+      ],
+      transitions: [
+        { from: 'init', to: 'verify', event: 'ready' },
+        { from: 'verify', to: 'init', event: 'retry' },
+        { from: 'verify', to: 'done', event: 'pass' },
+      ],
+      history: [{ at: NOW - 1000, from: 'init', to: 'verify', event: 'ready', note: 'all env ok' }],
+    },
+  };
   const ctx = screen([owner]); ctx.renderScreen();
-  const modules = ctx.cvFlowNodes().filter(node => node.ownerId);
-  assert.deepEqual(plain(modules.map(node => node.modulePath)), ['验证', '验证 / 二维处理']);
-  for (const node of modules) {
-    const card = ctx.cvModuleCard(node);
-    assert.match(card, /step-dot[^>]*aria-hidden="true">●<\/span><span class="step-text">调用FFT并核对输出维度/);
-    assert.doesNotMatch(card, /当前步骤/);
-    assert.match(card, /验证 \/ 二维处理 · 调用FFT并核对输出维度/);
-  }
-  assert.equal(modules[0].done, 1); assert.equal(modules[0].total, 3, 'parent counts are still derived once from real items');
+  const stateNodes = [...ctx.run('CV.nodes.values()')].filter(n => n.nodeType === 'state');
+  assert.equal(stateNodes.length, 3);
+  const currentCard = ctx.cvStateNodeCard(stateNodes.find(n => n.stateId === 'verify'));
+  assert.match(currentCard, /sm-node.*current/);
+  assert.match(currentCard, /调用 &lt;FFT> 验证/);
+  assert.doesNotMatch(currentCard, /<FFT>/);
+  assert.match(ctx.cvCard(owner), /状态机契约/);
+  ctx.run("CV.detail={id:'p:sm:verify',children:false}");
+  const detail = ctx.cvDetailHtml();
+  assert.match(detail, /class="sm-history"/);
+  assert.match(detail, /<code>ready<\/code><span>init → verify · all env ok/);
 });
 
 test('menu dismissal, mini-map preference and 100-percent reset preserve node coordinates and camera contracts', () => {
@@ -341,7 +341,7 @@ test('waiting cards come first and completed tasks leave the canvas immediately'
   assert.deepEqual(plain(ctx.cvCards().map(s => s.id)), ['wait', 'run']);
 });
 
-test('shared canvas keeps every root and only current real child branches at 219-step 11-group scale', () => {
+test('shared canvas projects bounded derived state machines for large grouped sessions and current child branches', () => {
   const items = Array.from({ length: 219 }, (_, i) => ({ id: `i${i}`, group: `API / 模块${Math.floor(i / 20)}`, text: `API ${i}`, status: i < 101 ? 'done' : i === 101 ? 'doing' : 'todo' }));
   const owner = { id: 'p', title: 'API root', status: 'running', updatedAt: NOW, createdAt: 1, items };
   const children = Array.from({ length: 11 }, (_, i) => ({ id: `c${i}`, parentId: 'p', title: `child${i}`, status: 'blocked', updatedAt: NOW, createdAt: i + 2, items: [{ id: 'step', text: 'dependency work', status: 'blocked' }] }));
@@ -351,8 +351,7 @@ test('shared canvas keeps every root and only current real child branches at 219
   assert.deepEqual(plain(ctx.cvCards().map(s => s.id)), ['q', 'c7', 'p']);
   assert.equal(ctx.run('CV.focusSid'), 'p');
   const nodes = ctx.cvFlowNodes();
-  assert.ok(nodes.length <= 5, 'each root retains its bounded current agent/module projection');
-  assert.deepEqual(plain(nodes.filter(n => n.ownerId === 'p').map(n => n.modulePath)), ['API', 'API / 模块5']);
+  assert.ok(nodes.filter(n => n.nodeType === 'state' && n.ownerId === 'p').length <= 12, 'derived state machine stays bounded across 219 steps');
   ctx.renderScreen();
   assert.match(ctx.markup, /另有 10 个子任务/);
   assert.match(ctx.markup, /data-tip="画布上主任务清单的合计：101\/219"><b class="num">46%<\/b>总进度/);
@@ -385,16 +384,15 @@ test('root navigation and overview preserve every projected ID and world coordin
   assert.deepEqual(plain([...ctx.run('CV.nodes.keys()')]),ids);
   assert.deepEqual(plain(ctx.run('[...CV.pos]')),coordinates);
   assert.notDeepEqual(plain(ctx.run('CV.view')),beforeView);
-  assert.ok(ctx.run('CV.view.z')>=1,'current work stays readable with a rail and a details pane');
+  assert.ok(ctx.run('CV.view.z')>=1,'current work stays readable with a details pane');
   ctx.run('CV.overview=true');ctx.cvFitView(false);ctx.renderScreen();
   assert.deepEqual(plain([...ctx.run('CV.nodes.keys()')]),ids,'overview changes camera input, not the projection');
   assert.deepEqual(plain(ctx.run('[...CV.pos]')),coordinates);
   ctx.cvFocusRoot('a',false);ctx.renderScreen();
   assert.deepEqual(plain([...ctx.run('CV.nodes.keys()')]),ids);
   assert.deepEqual(plain(ctx.run('[...CV.pos]')),coordinates);
-  assert.match(ctx.markup, /class="cv-rail" aria-label="任务进度导航"/);
-  assert.doesNotMatch(ctx.markup,/cv-root-switch/);
-  assert.match(ctx.markup,/data-tip="a long title/,'long root labels keep a complete hover title');
+  assert.doesNotMatch(ctx.markup,/scr-side|cv-rail|cv-root-switch/);
+  assert.match(ctx.markup,/cv-task-pill[^>]*data-tip="a long title/,'long root labels keep a complete hover title');
   assert.deepEqual(plain(ctx.cvViewport()),{x:256,y:82,w:1672-16-448,h:1126-32});
 });
 
@@ -490,7 +488,7 @@ function handoffCamera(summaryGroup = '') {
   }};
 }
 
-test('C-to-B execution handoff holds the gap and travels directly without a parent stop', () => {
+test('C-to-B execution handoff holds the gap and travels directly to the active state without a parent stop', () => {
   for (const group of ['', '调度 / 汇总']) {
   const {ctx,tasks,moves,time,advance}=handoffCamera(group);
   const before=plain(ctx.run('CV.view'));
@@ -498,18 +496,18 @@ test('C-to-B execution handoff holds the gap and travels directly without a pare
   assert.deepEqual(moves,[]);assert.deepEqual(plain(ctx.run('CV.view')),before,'C done / B todo keeps the visible camera');
   time(10600);tasks[1].items[0].status='doing';ctx.renderScreen();
   advance(11199);assert.deepEqual(moves,[],'a real same-root switch observes the short dwell');
-  advance(11200);assert.deepEqual(moves,['b']);assert.equal(ctx.run('CV.focusOwner'),'b');
+  advance(11200);assert.deepEqual(moves,['b:sm:st1']);assert.equal(ctx.run('CV.focusOwner'),'b:sm:st1');
   time(11300);tasks[0].items[0].status='done';ctx.renderScreen();advance(11600);
-  assert.deepEqual(moves,['b'],'parent rollup cannot steal the executing leaf');
+  assert.deepEqual(moves,['b:sm:st1'],'parent rollup cannot steal the executing leaf');
   time(11700);tasks[2].items[0].status='doing';ctx.renderScreen();
   time(11800);tasks[2].items[0].status='done';ctx.renderScreen();advance(13000);
-  assert.deepEqual(moves,['b'],'a queued leaf that ended before the timer is not visited');
+  assert.deepEqual(moves,['b:sm:st1'],'a queued leaf that ended before the timer is not visited');
   assert.match(ctx.run("CV.sigs.get('c')"), /done/, 'off-canvas source updates remain in the signature history');
   time(13100);tasks[2].items[0].status='doing';ctx.renderScreen();
   assert.equal(ctx.run('CV.autoSince'),13100,'returning doing child is observed without another external report');
   for(let t=13200;t<=13800;t+=100){time(t);ctx.cvFollowGo(['c']);}
   assert.ok(ctx.run('CV.autoDue')<=13900,'continuous updates have an 800ms merge bound');
-  advance(13900);assert.deepEqual(moves,['b','c'],'the actual camera moves within the 800ms bound despite updates every 100ms');
+  advance(13900);assert.deepEqual(moves,['b:sm:st1','c:sm:st1'],'the actual camera moves within the 800ms bound despite updates every 100ms');
   }
 });
 
@@ -640,7 +638,7 @@ test('edge flow is an independent remembered menu preference and stops only the 
   assert.equal(classes.has('paused'), true);
   assert.equal(classes.has('flow-off'), false);
   assert.match(html, /\.cv-edges\.flow-off \.cv-flow\{display:none;animation:none\}/);
-  assert.match(html, /\.cv-edges \.cv-flow\{[^}]*stroke-dasharray:2\.5 97\.5[^}]*animation:cv-flow 6s/);
+  assert.match(html, /\.cv-edges \.cv-flow\{[^}]*stroke-dasharray:3 97[^}]*animation:cv-flow 4\.8s/);
   assert.match(html, /@media \(prefers-reduced-motion:reduce\)[^\n]*\.cv-edges \.cv-flow\{display:none;animation:none\}/);
   assert.match(html, /\[data-idle\] \*,\[data-idle\] \*::after,\[data-idle\] \*::before\{animation-play-state:paused!important\}/);
 });
@@ -683,7 +681,7 @@ test('current fit shortcuts share camera-only semantics and keyboard navigation 
 });
 
 test('readable vertical fallback places the current leaf near the bottom so ancestors remain above it', () => {
-  const task={id:'p',status:'running',title:'root',updatedAt:NOW,items:[{id:'api',group:'API / 当前',text:'current API',status:'doing'}]};
+  const task={id:'p',status:'running',title:'root',updatedAt:NOW,items:[{id:'i0',group:'Init',text:'init',status:'done'},{id:'api',group:'API',text:'current API',status:'doing'}]};
   const ctx=screen([task]);ctx.innerWidth=1280;ctx.innerHeight=800;ctx.renderScreen();
   const nodes=plain([...ctx.run('CV.nodes.values()')]);
   const els=nodes.map((n,i)=>({querySelector:()=>null,dataset:{cvid:n.id},offsetWidth:n.ownerId?320:380,offsetHeight:i===0?320:120}));
@@ -691,7 +689,7 @@ test('readable vertical fallback places the current leaf near the bottom so ance
   ctx.cvApply=()=>{};
   ctx.nodesFixture=nodes;ctx.run("CV.direction='vertical';CV.focusSid='p';CV.pos=new Map(nodesFixture.map((n,i)=>[n.id,{x:0,y:i*400}]))");
   const before=plain(ctx.run('[...CV.pos]'));ctx.cvFitView(false);
-  const leaf=nodes.find(n=>n.focusLeaf),p=ctx.run(`CV.pos.get(${JSON.stringify(leaf.id)})`),view=ctx.run('CV.view'),area=ctx.cvViewport();
+  const leaf=nodes.find(n=>n.nodeType==='state'&&n.isCurrent),p=ctx.run(`CV.pos.get(${JSON.stringify(leaf.id)})`),view=ctx.run('CV.view'),area=ctx.cvViewport();
   assert.equal(view.z,1);assert.equal(p.y+view.y+120,area.y+area.h-24);
   assert.ok(p.y+view.y>area.y+24,'the current leaf no longer sits at the top above an empty lower viewport');
   assert.deepEqual(plain(ctx.run('[...CV.pos]')),before,'viewport refinement never moves nodes');
@@ -770,95 +768,61 @@ test('active sub-agents keep only a compact finished parent context', () => {
   assert.doesNotMatch(ctx.cvCard(context, () => false), /data-sid=|cv-scope|s-items/);
 });
 
-test('modules appear only after execution reaches that branch, with its ancestors and stable IDs', () => {
+test('state machine nodes project all stages from explicit schema and derive linear stages when omitted', () => {
   const owner = { id: 'p', agent: 'codex', status: 'running', updatedAt: NOW, items: [
-    { id: 'i1', group: '后端 / 接口 / 鉴权', text: 'verify', status: 'todo' },
-    { id: 'i2', group: '后端 / 存储', text: 'persist', status: 'todo' },
-    { id: 'i3', group: '部署', text: 'publish', status: 'skipped' },
-  ] };
+    { id: 'i1', stateId: 'auth', text: 'verify', status: 'doing' },
+    { id: 'i2', stateId: 'store', text: 'persist', status: 'todo' },
+  ], stateMachine: {
+    initial: 'auth', current: 'auth', source: 'explicit',
+    states: [{ id: 'auth', label: '鉴权', kind: 'initial' }, { id: 'store', label: '存储', kind: 'active' }, { id: 'done', label: '完成', kind: 'terminal' }],
+    transitions: [{ from: 'auth', to: 'store', event: 'ok' }, { from: 'store', to: 'done', event: 'finish' }],
+  } };
   const ctx = screen([owner]);
-  assert.equal(ctx.cvFlowNodes().length, 1, 'future and skipped-only modules stay in the checklist');
-  owner.items[0].status = 'doing';
-  const shown = ctx.cvFlowNodes().filter(n => n.ownerId);
-  assert.deepEqual(plain(shown.map(n => n.modulePath)), ['后端', '后端 / 接口', '后端 / 接口 / 鉴权']);
-  assert.equal(shown[0].parentId, owner.id);
-  assert.equal(shown[1].parentId, shown[0].id);
-  assert.equal(shown[2].parentId, shown[1].id);
-  assert.equal(shown[0].items.length, 0, 'ancestors aggregate descendants without duplicating their checklist rows');
-  const id = shown[2].id;
-  owner.items.unshift({ id: 'i0', group: '准备', text: 'prepare', status: 'done' });
-  assert.equal(ctx.cvFlowNodes().find(n => n.modulePath === '后端 / 接口 / 鉴权').id, id, 'item insertion does not change module identity');
-  const second = { ...owner, id: 'q' };
-  assert.notEqual(ctx.cvFlowNodes([second]).find(n => n.modulePath === '后端 / 接口 / 鉴权').id, id, 'same labels in another conversation have another ID');
+  const states = ctx.cvFlowNodes().filter(n => n.nodeType === 'state');
+  assert.deepEqual(plain(states.map(n => n.stateId)), ['auth', 'store', 'done']);
+  assert.equal(states[0].ownerId, owner.id);
+  assert.equal(states[0].isCurrent, true);
+  assert.equal(ctx.flowing(states[0]), true);
+  assert.equal(ctx.flowing(states[1]), false);
 });
 
-test('module progress uses every descendant and flow stops when its owner is not running', () => {
+test('state machine edges stop flowing when owner is waiting, blocked, dormant or planning', () => {
   const owner = { id: 'p', status: 'running', updatedAt: NOW, endedAt: NOW, items: [
-    { id: 'a', group: '开发', text: 'parent work', status: 'done' },
-    { id: 'b', group: '开发 / 测试', text: 'future test', status: 'todo' },
-    { id: 'c', group: '开发 / 接口', text: 'active work', status: 'doing' },
+    { id: 'a', text: 'step 1', status: 'done' },
+    { id: 'b', text: 'step 2', status: 'doing' },
   ] };
   const ctx = screen([owner]);
-  const parent = () => ctx.cvFlowNodes().find(n => n.modulePath === '开发');
-  assert.equal(parent().done, 1);
-  assert.equal(parent().total, 3);
-  assert.equal(parent().status, 'running');
-  assert.equal(ctx.flowing(parent()), true);
-  for (const status of ['waiting', 'blocked', 'planning']) {
+  const cur = () => ctx.cvFlowNodes().find(n => n.nodeType === 'state' && n.isCurrent);
+  assert.equal(ctx.flowing(cur()), true);
+  for (const status of ['waiting', 'blocked', 'planning', 'paused']) {
     owner.status = status;
-    assert.equal(ctx.flowing(parent()), false, `${status} owner must not leave stale doing items flowing`);
+    assert.equal(ctx.flowing(cur()), false, `${status} owner stops flow beam`);
   }
-  for (const status of ['done', 'cancelled']) {
-    owner.status = status;
-    assert.equal(parent(), undefined, `${status} owner no longer projects its historical modules`);
-  }
-  owner.status = 'running';
-  owner.items[2].status = 'blocked';
-  assert.equal(parent().status, 'blocked');
-  assert.equal(ctx.flowing(parent()), false);
-  owner.items[1].status = 'skipped'; owner.items[2].status = 'done';
-  assert.equal(parent(), undefined, 'all module steps finished: keep only the root awaiting finish');
+  owner.status = 'done';
+  assert.equal(ctx.cvFlowNodes().length, 0, 'ended root without active children leaves canvas');
 });
 
-test('historically executed todo groups stay visible without marking them running', () => {
-  const ctx = screen([{ id: 'p', status: 'running', updatedAt: NOW, items: [
-    { id: 'i', group: '已进入模块', status: 'todo', text: 'retry later', spentMs: 1200 },
-  ] }]);
-  const module = ctx.cvFlowNodes().find(n => n.ownerId);
-  assert.equal(module.status, 'planning');
-  assert.equal(ctx.flowing(module), false);
+test('runtime sentinel warns when a state machine invariant breaks', () => {
+  const broken = {
+    id: 'bad_sm', status: 'running', updatedAt: NOW, title: 'broken',
+    items: [],
+    stateMachine: { initial: 'missing', current: 'missing', source: 'explicit', states: [{ id: 's1', label: '阶段', kind: 'initial' }], transitions: [] },
+  };
+  const ctx = screen([broken]);
+  ctx.renderScreen();
+  assert.match(ctx.markup, /cv-sentinel-bar/);
 });
 
-test('an active branch flows through a mixed blocked parent without animating its blocked sibling', () => {
-  const owner = { id: 'p', status: 'running', updatedAt: NOW, items: [
-    { id: 'active', group: '开发 / 接口', status: 'doing', text: 'implement' },
-    { id: 'blocked', group: '开发 / 测试', status: 'blocked', text: 'waiting for fixture' },
-  ] };
-  const ctx = screen([owner]);
-  const nodes = ctx.cvFlowNodes();
-  const parent = nodes.find(n => n.modulePath === '开发');
-  assert.equal(parent.status, 'blocked', 'blocked work remains visible in the aggregate status');
-  assert.equal(ctx.flowing(parent), true, 'running work still has a continuous line from the root');
-  assert.equal(ctx.flowing(nodes.find(n => n.modulePath === '开发 / 接口')), true);
-  assert.equal(ctx.flowing(nodes.find(n => n.modulePath === '开发 / 测试')), false);
-  owner.status = 'waiting';
-  assert.equal(ctx.flowing(parent), false, 'pausing the owner pauses every branch');
-});
-
-test('module projection does not inflate Agent counts, uses safe markup and never creates backend session actions', () => {
+test('state machine rendering does not inflate Agent counts, escapes markup and never creates backend actions', () => {
   const ctx = screen([{ id: 'p', agent: 'codex', status: 'running', updatedAt: NOW, title: 'task', items: [
     { id: 'i', group: '<module> / "child"', status: 'doing', text: '<unsafe>' },
   ] }]);
   ctx.renderScreen();
   assert.equal(ctx.cvCards().length, 1);
-  assert.equal((ctx.markup.match(/class="cv-card /g) || []).length, 3);
+  assert.equal((ctx.markup.match(/class="cv-card /g) || []).length, 3, '1 root anchor + 1 derived stage + 1 terminal');
   assert.match(ctx.markup, />1<\/b>在跑/);
-  const module = ctx.cvFlowNodes().find(n => n.modulePath === '<module> / "child"');
-  ctx.run(`CV.openModules.add(${JSON.stringify(module.id)})`);
-  const markup = ctx.cvModuleCard(module);
-  assert.match(markup, /&lt;unsafe>/);
-  assert.match(markup, /&quot;child&quot;/);
-  assert.doesNotMatch(markup, /data-sid=|data-act=|<unsafe>|<module>/);
+  assert.match(ctx.markup, /&lt;unsafe>/);
+  assert.doesNotMatch(ctx.markup, /data-act=|<unsafe>|<module>/);
 });
 
 test('screen primary running count matches root tasks and lists child agents separately', () => {
@@ -874,106 +838,50 @@ test('screen primary running count matches root tasks and lists child agents sep
   assert.match(ctx.markup, />2<\/b>在跑/, 'only parent and orphan count as running roots');
   assert.match(ctx.markup, />2<\/b>子 agent/, 'child agents have a separate count');
   assert.match(ctx.markup, />1<\/b>项等你/, 'waiting jump includes actual waiting child sessions');
-  assert.match(ctx.markup, /cv-rail-task wait[^>]*data-owner-id="wait-parent"/, 'a root whose child waits is marked in the rail');
-  assert.match(ctx.markup, /<em>子任务在等你<\/em>/);
-  assert.equal((ctx.markup.match(/class="cv-card /g) || []).length, 6, 'count grouping never removes a child card');
+  ctx.run('CV.tasksOpen=true'); ctx.renderScreen();
+  assert.match(ctx.markup, /class="cv-pop cv-tasks-pop"[\s\S]*parent of waiting child/);
 });
 
-test('module checklist follows its active row and module coordinates survive save and reload', () => {
-  const owner = { id: 'p', status: 'running', updatedAt: NOW, items: Array.from({ length: 30 }, (_, i) => ({ id: `i${i}`, group: '开发', text: `step ${i}`, status: i === 20 ? 'doing' : i === 0 ? 'blocked' : 'todo' })) };
+test('state node coordinates survive save and reload cleanly', () => {
+  const owner = { id: 'p', status: 'running', updatedAt: NOW, items: [{ id: 'i1', text: 'step 1', status: 'doing' }] };
   const ctx = screen([owner]);
-  const module = ctx.cvFlowNodes().find(n => n.ownerId);
-  ctx.run(`CV.openModules.add(${JSON.stringify(module.id)});CV.pos.set(${JSON.stringify(module.id)}, {x:123,y:456});CV.pos.set('deleted', {x:0,y:0})`);
-  const markup = ctx.cvModuleCard(module);
-  assert.match(markup, /step 20/);
-  assert.doesNotMatch(markup, /step 0</);
-  assert.equal((markup.match(/class="cv-mod-item /g) || []).length, 6);
+  const st = ctx.cvFlowNodes().find(n => n.nodeType === 'state');
+  ctx.run(`CV.pos.set(${JSON.stringify(st.id)}, {x:123,y:456});CV.pos.set('deleted', {x:0,y:0})`);
+  const markup = ctx.cvStateNodeCard(st);
+  assert.match(markup, /step 1/);
   let saved;
   ctx.setTimeout = fn => { fn(); return 1; };
   ctx.clearTimeout = () => {};
   ctx.store.set = (_, value) => { saved = value; };
   ctx.cvSave();
-  assert.deepEqual(plain(saved.pos[module.id]), { x: 123, y: 456 });
+  assert.deepEqual(plain(saved.pos[st.id]), { x: 123, y: 456 });
   assert.equal(saved.pos.deleted, undefined);
   const restored = screen([owner]);
   restored.store.get = () => saved;
   restored.cvLoad();
-  assert.match(restored.cvModuleCard(module), /left:123px;top:456px/);
+  assert.match(restored.cvStateNodeCard(st), /left:123px;top:456px/);
 });
 
-test('a ninety-step task shows only its current branch and truthful preceding and following counts', () => {
-  const owner = { id: 'large', status: 'running', updatedAt: NOW, title: 'large task', items: Array.from({ length: 90 }, (_, i) => ({ id: `i${i}`, group: `工程 / 阶段${Math.floor(i / 6)}`, text: `step ${i}`, status: i < 72 ? 'done' : i === 72 ? 'doing' : 'todo' })) };
-  const ctx = screen([owner]);
-  const nodes = ctx.cvFlowNodes();
-  assert.deepEqual(plain(nodes.filter(n => n.ownerId).map(n => n.modulePath)), ['工程', '工程 / 阶段12']);
-  const scope = ctx.cvModuleScope(owner);
-  assert.equal(scope.before.length, 12);
-  assert.equal(scope.after.length, 2);
-  ctx.renderScreen();
-  assert.equal((ctx.markup.match(/class="cv-card /g) || []).length, 3);
-  assert.match(ctx.markup, /前面 12 个流程/);
-  assert.match(ctx.markup, /后面 2 个流程/);
-  ctx.run("CV.moduleLists.set('large', 'before')");
-  ctx.renderScreen();
-  assert.equal((ctx.markup.match(/class="cv-card /g) || []).length, 3, 'opening preceding work does not spread historical cards over the canvas');
-  assert.match(ctx.markup, /class="cv-scope-list"/);
-  assert.match(ctx.markup, /阶段0/);
-  assert.match(html, /\.cv-scope-list\{[^}]*max-height:180px;overflow:auto/);
-});
-
-test('parallel current groups remain visible while old blocked work folds away and ungrouped current stays at the root', () => {
-  const owner = { id: 'p', status: 'running', updatedAt: NOW, title: 'parallel', items: [
-    { id: 'old', group: '前置', status: 'blocked', text: 'old blocked' },
-    { id: 'a', group: '开发 / API', status: 'doing', text: 'api' },
-    { id: 'done', group: '其他', status: 'done', text: 'finished' },
-    { id: 'b', group: '开发 / UI', status: 'doing', text: 'ui' },
-    { id: 'next', group: '发布', status: 'todo', text: 'future' },
-  ] };
-  const ctx = screen([owner]);
-  assert.deepEqual(plain(ctx.cvFlowNodes().filter(n => n.ownerId).map(n => n.modulePath)), ['开发', '开发 / API', '开发 / UI']);
-  assert.equal(ctx.cvModuleScope(owner).before[0].items[0].status, 'blocked', 'folding does not claim the old blocked step was completed');
-  owner.items[1].status = owner.items[3].status = 'todo';
-  owner.items.unshift({ id: 'root', text: 'ungrouped current', status: 'doing' });
-  assert.equal(ctx.cvFlowNodes().filter(n => n.ownerId).length, 0, 'an ungrouped doing item does not revive old blocked branches');
-  assert.equal(ctx.cvModuleScope(owner).before.length, 0);
-  assert.equal(ctx.cvModuleScope(owner).after.length, 5);
-});
-
-test('an unstarted task folds every group into following work', () => {
-  const owner = { id: 'p', status: 'planning', updatedAt: NOW, title: 'planned', items: Array.from({ length: 20 }, (_, i) => ({ id: `i${i}`, group: `阶段${Math.floor(i / 10)}`, text: `step ${i}`, status: 'todo' })) };
-  const ctx = screen([owner]);
-  const scope = ctx.cvModuleScope(owner);
-  assert.equal(scope.focus.size, 0);
-  assert.equal(scope.before.length, 0);
-  assert.equal(scope.other.length, 0);
-  assert.equal(scope.after.length, 2);
-  assert.equal(ctx.cvFlowNodes().length, 1);
-  ctx.renderScreen();
-  assert.match(ctx.markup, /后面 2 个流程/);
-});
-
-test('finished tasks and all-closed modules leave the canvas without changing source data', () => {
+test('finished tasks leave the canvas without changing source data', () => {
   const owner = { id: 'p', status: 'running', updatedAt: NOW, title: 'work', items: [{ id: 'i', group: '阶段', text: 'current', status: 'doing' }] };
   const ctx = screen([owner]);
-  assert.equal(ctx.cvFlowNodes().length, 2);
-  owner.items[0].status = 'done';
-  assert.equal(ctx.cvFlowNodes().length, 1, 'all steps complete, but owner still waiting to finish');
+  assert.equal(ctx.cvFlowNodes().length, 3, 'root + stage + terminal');
   owner.status = 'done'; owner.endedAt = NOW;
   assert.equal(ctx.cvCards().length, 0);
   assert.equal(ctx.S.sessions.get('p'), owner);
-  assert.equal(owner.items[0].status, 'done');
+  assert.equal(owner.items[0].status, 'doing');
   ctx.renderScreen();
   assert.match(ctx.markup, /scr-idle/);
   assert.doesNotMatch(ctx.markup, /class="cv-world/);
   assert.doesNotMatch(ctx.markup, /data-cv="history"|已结束 1/);
 });
 
-test('finished parent context never projects its old modules or resurrects an archived parent', () => {
-  const parent = { id: 'p', status: 'done', endedAt: NOW, title: 'finished parent', items: Array.from({ length: 90 }, (_, i) => ({ id: `i${i}`, group: `旧阶段${i}`, text: 'done', status: 'done' })) };
+test('finished parent context never projects stale state nodes or resurrects an archived parent', () => {
+  const parent = { id: 'p', status: 'done', endedAt: NOW, title: 'finished parent', items: Array.from({ length: 20 }, (_, i) => ({ id: `i${i}`, text: 'done', status: 'done' })) };
   const child = { id: 'kid', parentId: 'p', status: 'running', updatedAt: NOW, title: 'still working', items: [] };
   const ctx = screen([parent, child]);
   assert.equal(ctx.cvCards().length, 2);
-  assert.equal(ctx.cvFlowNodes().filter(n => n.ownerId).length, 0);
+  assert.equal(ctx.cvFlowNodes().filter(n => n.ownerId === 'p').length, 0);
   parent.archived = true;
   assert.deepEqual(plain(ctx.cvCards().map(s => s.id)), ['kid']);
 });
@@ -989,22 +897,6 @@ test('ended results remain in data but have no history surface on the big screen
   const header = ctx.markup.match(/<header class="scr-h">([\s\S]*?)<\/header>/)[1];
   assert.match(header, /data-scr-date/, 'empty screens also keep the clock in the top-right');
   assert.equal((ctx.markup.match(/data-scr-clk/g) || []).length, 1);
-});
-
-test('new current steps collapse a manually expanded module and root back to their focused windows', () => {
-  const owner = { id: 'p', status: 'running', updatedAt: NOW, title: 'task', items: Array.from({ length: 90 }, (_, i) => ({ id: `i${i}`, group: '实现', text: `step ${i}`, status: i < 45 ? 'done' : i === 45 ? 'doing' : 'todo' })) };
-  const ctx = screen([owner]);
-  ctx.renderScreen();
-  const module = ctx.cvFlowNodes().find(n => n.ownerId);
-  ctx.run(`CV.allModules.add(${JSON.stringify(module.id)});S.open.add('all:p')`);
-  ctx.renderScreen();
-  assert.equal(ctx.run(`CV.allModules.has(${JSON.stringify(module.id)})`), true, 'manual view remains until execution advances');
-  owner.items[45].status = 'done'; owner.items[46].status = 'doing';
-  ctx.renderScreen();
-  assert.equal(ctx.run(`CV.allModules.has(${JSON.stringify(module.id)})`), false);
-  assert.equal(ctx.S.open.has('all:p'), false);
-  assert.match(html, /\.cv-mod-list\{max-height:220px;overflow:auto\}/);
-  assert.match(html, /\.cv-card \.s-items \.pad\{max-height:280px;overflow:auto\}/);
 });
 
 test('a new sub-agent card lands to the right of its parent, below any card already there', () => {
@@ -1057,20 +949,20 @@ test('tidy lays out full recursive branches with spacing and keeps even a cyclic
   for (let i = 0; i < rects.length; i++) for (let j = i + 1; j < rects.length; j++) assert.equal(apart(rects[i], rects[j]), true, `${nodes[i].id} overlaps ${nodes[j].id}`);
 });
 
-test('the canvas renders only active cards and leaves checklists folded like the float window', () => {
+test('the canvas renders only active state machine cards', () => {
   const ctx = screen([
     { id: 'a', agent: 'codex', status: 'running', createdAt: 2, updatedAt: NOW, title: 'task a', items: [] },
     { id: 'w', agent: 'kiro', status: 'waiting', createdAt: 1, waitSince: NOW - 3 * MIN, updatedAt: NOW, title: 'task w', statusNote: 'delete the cache?', items: [] },
     { id: 'e', agent: 'kiro', status: 'done', createdAt: 0, endedAt: NOW - MIN, updatedAt: 0, title: 'task e', summary: 'all green', items: [] },
   ]);
   ctx.renderScreen();
-  assert.equal((ctx.markup.match(/class="cv-card /g) || []).length, 2);
+  assert.equal((ctx.markup.match(/class="cv-card [^"]*sm-root/g) || []).length, 2);
+  assert.equal((ctx.markup.match(/class="cv-card [^"]*sm-node/g) || []).length, 4);
   assert.doesNotMatch(ctx.markup, /data-cv="history"/);
   assert.match(ctx.markup, /class="scr warn"/);
   assert.match(ctx.markup, /delete the cache\?/);
   assert.match(ctx.markup, /data-cv="wait"/);
   assert.match(ctx.markup, /visibility:hidden/, 'cards without a stored spot wait for the layout pass');
-  assert.deepEqual([...ctx.S.open], [], 'cards start folded; opening one is the user\'s click, same as the float window');
 });
 
 test('stored card spots are used as they are and an empty board shows the clock', () => {
@@ -1159,7 +1051,8 @@ test('waiting structure and compact parent context request focus while ordinary 
   const beforeContextIds = plain([...ctx.run('CV.nodes.keys()')]).sort();
   parent.status = 'done'; parent.endedAt = NOW;
   ctx.renderScreen();
-  assert.deepEqual(plain([...ctx.run('CV.nodes.keys()')]).sort(), beforeContextIds, 'the live child retains the same parent ID');
+  assert.equal(ctx.run("CV.nodes.has('p')"), true, 'the live child retains the parent context card');
+  assert.equal(ctx.run("CV.nodes.has('c')"), true);
   assert.equal(ctx.run("CV.nodes.get('p').canvasContext"), true);
   assert.equal(ctx.run('CV.needsFocus'), false, 'a compact ended parent does not move the camera without a current execution target');
 });

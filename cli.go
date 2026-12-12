@@ -27,7 +27,7 @@ import (
 )
 
 var cliCommands = map[string]bool{"start": true, "plan": true, "add": true, "rename": true, "doing": true, "done": true, "skip": true, "todo": true,
-	"wait": true, "blocked": true, "pause": true, "resume": true, "finish": true, "notify": true, "show": true, "ls": true, "help": true, "panel": true}
+	"transition": true, "wait": true, "blocked": true, "pause": true, "resume": true, "finish": true, "notify": true, "show": true, "ls": true, "help": true, "panel": true}
 
 const cliHelp = `Tick 命令行（agent 用；协议见 http://127.0.0.1:7357/protocol）
   tick start "标题" "第1步" "第2步" --agent <名称> [--ext <对话ID>] [--parent <主会话ID>] [--link <URL>] [--goal <完成标准>]
@@ -43,6 +43,7 @@ const cliHelp = `Tick 命令行（agent 用；协议见 http://127.0.0.1:7357/pr
   tick blocked <会话> --note "卡在哪"           会通知用户
   tick pause <会话> --note "待续原因与下一步"    暂停计时，保留结果，不表示等用户
   tick resume <会话>
+  tick transition <会话> <event> [--to <状态ID>] [--note "说明"]  触发状态机迁移
   tick finish <会话> --summary "改动、验证、没覆盖的部分" [--failed]
   tick notify <会话> "文字" [--kind info|success|warning]
   tick show <会话>  |  tick ls  |  tick panel [会话]（打开完整面板）
@@ -232,6 +233,18 @@ func runCLI(port int, args []string) int {
 			return 1
 		}
 		s, err = call("PATCH", "/api/sessions/"+pos[0], map[string]any{"status": "running"})
+	case "transition":
+		if !need(2, "会话 ID 和迁移事件") {
+			return 1
+		}
+		body := map[string]any{"event": pos[1]}
+		if v := opt("to"); v != nil {
+			body["to"] = *v
+		}
+		if v := opt("note"); v != nil {
+			body["note"] = *v
+		}
+		s, err = call("POST", "/api/sessions/"+pos[0]+"/transition", body)
 	case "finish":
 		if !need(1, "会话 ID") {
 			return 1

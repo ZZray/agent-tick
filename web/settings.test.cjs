@@ -77,8 +77,8 @@ test('automatic residual archive is an opt-in boolean setting with the retention
   const {ctx}=setup(async(url,input)=>{calls.push({url,input});return response(state({autoArchive:true}));});
   ctx.settings.state=state();ctx.renderSettings();
   assert.match(ctx.settings.el.markup,/data-setting="autoarchive" aria-pressed="false"/);
-  assert.match(ctx.settings.el.markup,/默认关闭。整组结束 30 分钟后/);
-  assert.match(ctx.settings.el.markup,/近期对话活动、等待、受阻和待续任务会保留/);
+  assert.match(ctx.settings.el.markup,/默认开启。整组结束 3 分钟后/);
+  assert.match(ctx.settings.el.markup,/等待、受阻或新进展将自动召回上屏/);
   await ctx.settingsAct('autoarchive',true);
   assert.deepEqual(JSON.parse(calls[0].input.body),{name:'autoarchive',on:true});
   assert.equal(ctx.settings.state.autoArchive,true);

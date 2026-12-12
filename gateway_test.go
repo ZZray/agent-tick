@@ -104,6 +104,11 @@ func TestGatewayAccessBoundaries(t *testing.T) {
 func TestGatewayForwardsMCPHeaders(t *testing.T) {
 	var upstreamHost string
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		for _, name := range []string{"X-Tick-Transport", "X-Tick-Bridge-Key", "X-Tick-Bridge-Last"} {
+			if r.Header.Get(name) != "" {
+				t.Errorf("gateway forwarded local-only header %s", name)
+			}
+		}
 		if r.Host != upstreamHost || r.URL.Path != "/mcp" || r.Header.Get("Authorization") != "" || r.Header.Get("Mcp-Session-Id") != "m_existing" || r.Header.Get("MCP-Protocol-Version") != "2025-06-18" {
 			t.Errorf("upstream contract changed: host=%q path=%q authPresent=%v session=%q protocol=%q", r.Host, r.URL.Path, r.Header.Get("Authorization") != "", r.Header.Get("Mcp-Session-Id"), r.Header.Get("MCP-Protocol-Version"))
 		}
@@ -116,7 +121,10 @@ func TestGatewayForwardsMCPHeaders(t *testing.T) {
 	gateway := httptest.NewServer(gatewayHandler(port, strings.Repeat("t", 64)))
 	defer gateway.Close()
 	for _, method := range []string{"POST", "DELETE"} {
-		status, headers, _ := gatewayRequest(t, gateway.URL, method, "/mcp", "{}", map[string]string{"Authorization": "Bearer " + strings.Repeat("t", 64), "Mcp-Session-Id": "m_existing", "MCP-Protocol-Version": "2025-06-18", "Content-Type": "application/json"})
+		status, headers, _ := gatewayRequest(t, gateway.URL, method, "/mcp", "{}", map[string]string{
+			"Authorization": "Bearer " + strings.Repeat("t", 64), "Mcp-Session-Id": "m_existing", "MCP-Protocol-Version": "2025-06-18", "Content-Type": "application/json",
+			"X-Tick-Transport": "stdio", "X-Tick-Bridge-Key": strings.Repeat("a", 64), "X-Tick-Bridge-Last": "s_test",
+		})
 		if status != 202 || headers.Get("Mcp-Session-Id") != "m_returned" {
 			t.Fatalf("MCP response was not preserved: status=%d session=%q", status, headers.Get("Mcp-Session-Id"))
 		}

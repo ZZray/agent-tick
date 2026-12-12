@@ -15,20 +15,23 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 )
 
-//go:embed web/index.html AGENT_PROTOCOL.md
+//go:embed web/index.html web/state-machine.js AGENT_PROTOCOL.md
 var assets embed.FS
 
 const maxBody = 256 << 10
 
 type Server struct {
-	store   *Store
-	port    int
-	desktop bool // 有托盘和原生悬浮窗时，网页不再自己弹系统通知
-	mcp     *mcpSessions
+	store     *Store
+	port      int
+	desktop   bool // 有托盘和原生悬浮窗时，网页不再自己弹系统通知
+	mcp       *mcpSessions
+	cbOnce    sync.Once
+	callbacks *CallbackManager
 	// showFloat 让桌面端显示悬浮窗（第二次启动 tick.exe 时调用）；没有桌面端时为 nil
 	showFloat func()
 	// restart 让桌面端在空闲时重启到新版本（tick update 换好文件后调用）；没有桌面端时为 nil
@@ -171,8 +174,21 @@ func (s *statusRecorder) WriteHeader(code int) {
 
 func (s *statusRecorder) Unwrap() http.ResponseWriter { return s.ResponseWriter }
 
+func (srv *Server) ensureCallbacks() *CallbackManager {
+	srv.cbOnce.Do(func() {
+		if srv.callbacks == nil {
+			srv.callbacks = newCallbackManager()
+		}
+		if srv.store != nil {
+			srv.store.SetOnCallback(srv.callbacks.Emit)
+		}
+	})
+	return srv.callbacks
+}
+
 func (srv *Server) Handler() http.Handler {
 	st := srv.store
+	cm := srv.ensureCallbacks()
 	mux := http.NewServeMux()
 	handle := func(pattern string, fn func(r *http.Request) (int, any, error)) {
 		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
@@ -208,6 +224,12 @@ func (srv *Server) Handler() http.Handler {
 		w.Header().Set("Cache-Control", "no-store")
 		_, _ = w.Write(b)
 	})
+	mux.HandleFunc("GET /state-machine.js", func(w http.ResponseWriter, r *http.Request) {
+		b, _ := assets.ReadFile("web/state-machine.js")
+		w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		_, _ = w.Write(b)
+	})
 	mux.HandleFunc("GET /protocol", func(w http.ResponseWriter, r *http.Request) {
 		b, _ := assets.ReadFile("AGENT_PROTOCOL.md")
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
@@ -224,11 +246,42 @@ func (srv *Server) Handler() http.Handler {
 
 	handle("GET /api/health", func(*http.Request) (int, any, error) {
 		exe, _ := os.Executable()
-		h := map[string]any{"ok": true, "name": "tick", "version": version, "desktop": srv.desktop, "mcp": srv.origins()[0] + "/mcp", "exe": exe}
+		h := map[string]any{"ok": true, "name": "tick", "version": version, "desktop": srv.desktop, "mcp": srv.origins()[0] + "/mcp", "exe": exe, "diagnostics": st.Diagnostics(cm)}
 		if srv.theme != nil {
 			h["theme"] = srv.theme()
 		}
 		return 200, h, nil
+	})
+	handle("GET /api/diagnostics", func(*http.Request) (int, any, error) {
+		return 200, st.Diagnostics(cm), nil
+	})
+	handle("GET /api/archive/policy", func(*http.Request) (int, any, error) {
+		return 200, st.ArchivePolicy(), nil
+	})
+	handle("PUT /api/archive/policy", func(r *http.Request) (int, any, error) {
+		var in ArchivePolicy
+		if err := decode(r, &in); err != nil {
+			return 0, nil, err
+		}
+		p, err := st.SetArchivePolicy(in)
+		return 200, p, err
+	})
+	handle("GET /api/callbacks", func(*http.Request) (int, any, error) {
+		return 200, cm.List(), nil
+	})
+	handle("POST /api/callbacks", func(r *http.Request) (int, any, error) {
+		var in struct {
+			URL    string   `json:"url"`
+			Events []string `json:"events"`
+		}
+		if err := decode(r, &in); err != nil {
+			return 0, nil, err
+		}
+		sub, err := cm.Register(in.URL, in.Events)
+		return 201, sub, err
+	})
+	handle("DELETE /api/callbacks/{id}", func(r *http.Request) (int, any, error) {
+		return 200, map[string]bool{"ok": true}, cm.Delete(r.PathValue("id"))
 	})
 	// 对话活跃度：很久没报进度的会话，它的对话记录最近有没有写入（见 liveness.go）
 	handle("GET /api/activity", func(*http.Request) (int, any, error) {
@@ -290,11 +343,26 @@ func (srv *Server) Handler() http.Handler {
 		return 200, result, err
 	})
 	handle("PUT /api/sessions/{id}/items", func(r *http.Request) (int, any, error) {
-		var in struct{ Items []json.RawMessage }
+		var in struct {
+			Items        []json.RawMessage
+			StateMachine json.RawMessage `json:"stateMachine"`
+		}
 		if err := decode(r, &in); err != nil {
 			return 0, nil, err
 		}
-		s, err := st.ReplacePlan(r.PathValue("id"), in.Items, byUser(r))
+		s, err := st.ReplacePlanWithSM(r.PathValue("id"), in.Items, in.StateMachine, byUser(r))
+		return 200, s, err
+	})
+	handle("POST /api/sessions/{id}/transition", func(r *http.Request) (int, any, error) {
+		var in struct {
+			Event string `json:"event"`
+			To    string `json:"to"`
+			Note  string `json:"note"`
+		}
+		if err := decode(r, &in); err != nil {
+			return 0, nil, err
+		}
+		s, err := st.Transition(r.PathValue("id"), in.Event, in.To, in.Note)
 		return 200, s, err
 	})
 	handle("POST /api/sessions/{id}/items", func(r *http.Request) (int, any, error) {
@@ -463,10 +531,19 @@ func (srv *Server) stream(w http.ResponseWriter, r *http.Request) {
 		case <-r.Context().Done():
 			return
 		case f := <-ch:
-			fmt.Fprintf(w, "event: %s\ndata: %s\n\n", f.Event, f.Data)
+			// EventSource reconnects on EOF. Its next hello triggers a full
+			// snapshot, including deletes that were lost on a slow connection.
+			if f.Event == "resync" {
+				return
+			}
+			if _, err := fmt.Fprintf(w, "event: %s\ndata: %s\n\n", f.Event, f.Data); err != nil {
+				return
+			}
 			flusher.Flush()
 		case <-ping.C:
-			fmt.Fprint(w, ": ping\n\n")
+			if _, err := fmt.Fprint(w, ": ping\n\n"); err != nil {
+				return
+			}
 			flusher.Flush()
 		}
 	}

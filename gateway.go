@@ -64,6 +64,9 @@ func gatewayHandler(port int, token string) http.Handler {
 			r.SetURL(target)
 			r.Out.Host = target.Host // 本机 guard 的 Host 契约保持不变
 			r.Out.Header.Del("Authorization")
+			r.Out.Header.Del("X-Tick-Transport") // 仅本地 stdio 桥续订短租约
+			r.Out.Header.Del("X-Tick-Bridge-Key")
+			r.Out.Header.Del("X-Tick-Bridge-Last")
 		},
 		Transport: &http.Transport{
 			DialContext:           (&net.Dialer{Timeout: 5 * time.Second}).DialContext,
@@ -89,8 +92,8 @@ func gatewayHandler(port int, token string) http.Handler {
 			http.NotFound(w, r)
 			return
 		}
-		if r.Method != http.MethodPost && r.Method != http.MethodDelete {
-			w.Header().Set("Allow", "POST, DELETE")
+		if r.Method != http.MethodPost && r.Method != http.MethodDelete && !(r.Method == http.MethodGet && wantsMCPStream(r)) {
+			w.Header().Set("Allow", "GET, POST, DELETE")
 			w.WriteHeader(http.StatusMethodNotAllowed)
 			return
 		}

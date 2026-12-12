@@ -1228,29 +1228,74 @@ nav{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:1px;margin-top
 
 /* ============ 大屏：宿主开的独立全屏窗口（view=screen）。无限画布：每个会话是一张和悬浮窗里同款的卡片（sessionRow），
    可以自由拖动；拖空白处平移，滚轮按光标缩放，双击空白或点「适应」把所有卡片收进视野。位置和视图记在本机 ============ */
-.scr{position:fixed;inset:0;display:grid;grid-template-columns:auto minmax(0,1fr);overflow:hidden;user-select:none;cursor:default;color:var(--text-1);
+.scr{position:fixed;inset:0;display:flex;flex-direction:column;overflow:hidden;user-select:none;cursor:default;color:var(--text-1);
   font-size:clamp(13px,.75vw,19px);background:var(--bg)}
 /* 有任务在等你：画布面板顶部的光从品牌色换成橙色。光在世界层下面，不给卡片染色 */
-.cv-stage::before{content:"";position:absolute;inset:0;pointer-events:none;background:radial-gradient(70% 34% at 50% -10%,color-mix(in srgb,var(--brand) 7%,transparent),transparent 70%)}
-.scr.warn .cv-stage::before{background:radial-gradient(70% 34% at 50% -10%,color-mix(in srgb,var(--orange) 13%,transparent),transparent 70%)}
+.cv-stage::before{content:"";position:absolute;inset:0;pointer-events:none;background:radial-gradient(72% 38% at 50% -8%,color-mix(in srgb,var(--brand) 10%,transparent),transparent 72%);transition:background 600ms var(--ease)}
+.scr.warn .cv-stage::before{background:radial-gradient(72% 38% at 50% -8%,color-mix(in srgb,var(--orange) 15%,transparent),transparent 72%)}
 html.nocur,html.nocur *{cursor:none!important}
-/* 倒 L 外壳，和面板同一套：左栏贴边、与窗口同底；右侧是距边 8px、圆角 12px 的内嵌面板，顶栏在面板里 */
-.scr-side{position:relative;z-index:120;width:15.5em;font-size:1.06em;min-height:0}
-.scr-side-inner{position:absolute;inset:0;display:flex;flex-direction:column;gap:1.1em;padding:1em .7em .9em;background:var(--bg)}
-.scr-side[data-compact]{width:4.4em;align-items:stretch}
-.scr-side[data-compact][data-peek] .scr-side-inner{width:min(15.5em,calc(100vw - 16px));border-right:1px solid var(--line);box-shadow:12px 0 30px #0002}
-.scr-brand{display:flex;align-items:center;gap:.55em;flex:none;height:2.2em;padding:0 .45em;font-size:1em}
-.scr-brand .logo{width:1.45em;height:1.45em}
-.scr-brand b{font-weight:600;color:var(--text-1)}
-.scr-brand small{font-size:.8em;color:var(--text-4)}
-.scr-side[data-compact]:not([data-peek]) .scr-brand{justify-content:center;padding:0}
-.scr-side[data-compact]:not([data-peek]) .scr-brand b,.scr-side[data-compact]:not([data-peek]) .scr-brand small{display:none}
-.scr-side-foot{display:flex;flex-direction:column;gap:.55em;flex:none;margin-top:auto;padding:0 .45em}
-.scr-side[data-compact] .scr-side-foot{align-items:center;padding:0}
-.scr-main{position:relative;display:flex;flex-direction:column;min-width:0;min-height:0;margin:8px 8px 8px 0;overflow:hidden;
+/* 无侧栏全画布壳：顶部半透明悬浮顶栏 + 下方全视口状态机画布，0px 侧边常驻占用 */
+.scr-main{position:relative;display:flex;flex-direction:column;flex:1;min-width:0;min-height:0;margin:8px;overflow:hidden;
   border:1px solid var(--line);border-radius:var(--r-xl);background:color-mix(in srgb,var(--bg) 55%,var(--bg-2))}
 .cv-stage{position:relative;flex:1;min-height:0;overflow:hidden}
-.scr-h{position:relative;z-index:5;display:flex;align-items:center;gap:1.5em;flex:none;height:3.7em;padding:0 1.15em;white-space:nowrap;border-bottom:1px solid var(--line-soft)}
+.scr-h{position:relative;z-index:125;display:flex;align-items:center;gap:1.15em;flex:none;height:3.65em;padding:0 1.05em;white-space:nowrap;
+  border-bottom:1px solid var(--line-soft);background:color-mix(in srgb,var(--bg-2) 86%,transparent);backdrop-filter:blur(14px)}
+.scr-brand-pill{display:inline-flex;align-items:center;gap:.45em;flex:none}
+.scr-brand-pill .logo{width:1.4em;height:1.4em}
+.scr-brand-pill b{font-weight:600;color:var(--text-1);letter-spacing:-.01em}
+.cv-task-pill{display:inline-flex;align-items:center;gap:.55em;height:2.2em;max-width:21em;padding:0 .75em 0 .55em;border-radius:999px;
+  border:1px solid var(--line);background:var(--layer-2);color:var(--text-1);font-size:.9em;
+  transition:background-color var(--t-hover) var(--ease),border-color var(--t-hover) var(--ease)}
+.cv-task-pill:hover,.cv-task-pill[aria-expanded=true]{background:var(--hover);border-color:var(--line-strong)}
+.cv-task-pill[aria-expanded=true]{border-color:var(--brand)}
+.cv-task-pill .cv-ring{width:1.15em;height:1.15em;margin:0}
+.cv-task-pill .cv-task-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500}
+.cv-task-pill .cv-task-cnt{flex:none;padding:1px 6px;border-radius:999px;background:var(--layer-3);font-size:.82em;color:var(--text-3)}
+.cv-task-pill .chev{flex:none;opacity:.65;transition:transform 160ms var(--ease-out)}
+.cv-task-pill[aria-expanded=true] .chev{transform:rotate(180deg)}
+.cv-archive-pill{display:inline-flex;align-items:center;gap:.45em;flex:none;height:2.15em;padding:0 .78em;border-radius:999px;
+  border:1px solid var(--line);background:var(--layer-2);font-size:.84em;color:var(--text-2);
+  transition:background-color var(--t-hover) var(--ease),border-color var(--t-hover) var(--ease),color var(--t-hover) var(--ease)}
+.cv-archive-pill:hover,.cv-archive-pill[aria-expanded=true]{background:var(--hover);border-color:var(--line-strong);color:var(--text-1)}
+.cv-archive-pill[aria-expanded=true]{border-color:var(--brand)}
+.cv-archive-pill i{width:6px;height:6px;border-radius:50%;background:var(--text-4)}
+.cv-archive-pill.has-recall i{background:var(--brand)}
+.cv-pop{position:absolute;z-index:130;top:10px;width:min(380px,calc(100% - 24px));max-height:min(460px,calc(100% - 24px));display:flex;flex-direction:column;
+  border:1px solid var(--line-strong);border-radius:var(--r-xl);background:var(--bg-2);box-shadow:var(--shadow-pop);overflow:hidden;
+  transform-origin:top left;animation:cv-pop-in 180ms var(--ease-out)}
+.cv-tasks-pop{left:12px}
+.cv-archived-pop{right:12px;transform-origin:top right}
+@keyframes cv-pop-in{from{opacity:0;transform:translateY(-4px) scale(.98)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){.cv-pop{animation:none}}
+.cv-pop-h{display:flex;align-items:center;gap:8px;padding:11px 14px;border-bottom:1px solid var(--line-soft);font-size:12px;color:var(--text-2)}
+.cv-pop-h b{font-weight:600;color:var(--text-1)}
+.cv-pop-h small{color:var(--text-4);margin-left:auto}
+.cv-pop-list{overflow:auto;padding:6px;display:flex;flex-direction:column;gap:2px}
+.cv-pop-row{display:flex;align-items:center;gap:10px;width:100%;padding:8px 10px;border-radius:var(--r-lg);text-align:left;
+  transition:background-color var(--t-hover) var(--ease)}
+.cv-pop-row:hover{background:var(--hover)}
+.cv-pop-row[aria-pressed=true]{background:var(--active)}
+.cv-pop-row.wait{background:color-mix(in srgb,var(--orange) 8%,transparent)}
+.cv-pop-row.wait:hover{background:color-mix(in srgb,var(--orange) 14%,transparent)}
+.cv-pop-copy{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.cv-pop-title{font-size:12.5px;font-weight:500;color:var(--text-1);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cv-pop-meta{font-size:11px;color:var(--text-3);display:flex;align-items:center;gap:6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cv-pop-meta em{font-style:normal;color:var(--brand)}
+.cv-pop-row.wait .cv-pop-meta em{color:var(--orange)}
+.cv-recall-btn{flex:none;height:24px;padding:0 9px;border-radius:999px;border:1px solid color-mix(in srgb,var(--brand) 45%,transparent);
+  background:color-mix(in srgb,var(--brand) 12%,transparent);color:var(--brand-hi);font-size:11px;font-weight:500;
+  transition:background-color var(--t-hover) var(--ease)}
+[data-theme=light] .cv-recall-btn{color:var(--brand-lo)}
+.cv-recall-btn:hover{background:color-mix(in srgb,var(--brand) 22%,transparent)}
+.cv-recall-pill{position:absolute;z-index:128;top:12px;left:50%;transform:translateX(-50%);display:inline-flex;align-items:center;gap:8px;
+  padding:6px 12px 6px 10px;border-radius:999px;border:1px solid color-mix(in srgb,var(--brand) 45%,transparent);
+  background:color-mix(in srgb,var(--bg-2) 92%,transparent);backdrop-filter:blur(12px);box-shadow:var(--shadow-pop);
+  font-size:12px;color:var(--text-1);animation:cv-pop-in 220ms var(--ease-out)}
+.cv-recall-pill i{width:7px;height:7px;border-radius:50%;background:var(--brand)}
+.cv-recall-pill button{color:var(--brand);font-weight:600;padding:0 2px}
+.cv-sentinel-bar{position:absolute;z-index:128;top:12px;left:12px;display:inline-flex;align-items:center;gap:8px;
+  padding:6px 11px;border-radius:var(--r-lg);border:1px solid color-mix(in srgb,var(--orange) 45%,transparent);
+  background:var(--bg-2);color:var(--orange);font-size:11.5px;box-shadow:var(--shadow-pop)}
 .scr-lost{color:var(--red)}
 .scr-h .grow{flex:1}
 button.cv-wait{font:inherit;color:var(--orange);padding:.15em .7em;border-radius:2em;background:color-mix(in srgb,var(--orange) 12%,transparent);
@@ -1294,44 +1339,83 @@ button.cv-wait b{font-weight:600;margin-right:.2em}
 html.nocur .scr-esc{opacity:0}
 .scr-clk{display:flex;flex:none;flex-direction:column;align-items:flex-end;gap:.2em;color:var(--text-3);font-size:.72em;line-height:1.3}
 .scr-clk b{font-size:1.8em;line-height:1.05;font-weight:400;color:var(--text-1);font-variant-numeric:tabular-nums;letter-spacing:-.03em}
-.scr-side[data-compact] .scr-clk{align-items:center}.scr-side[data-compact] .scr-clk b{font-size:1.2em;font-weight:500}.scr-side[data-compact] .scr-clk span,.scr-side[data-compact] .scr-esc{display:none}
 /* 画布：世界坐标原点在左上角，整体做 translate + scale；点阵背景画在世界里，跟着一起移动缩放 */
 .cv-world{position:absolute;left:0;top:0;transform-origin:0 0}
 .cv-world.anim{transition:transform 320ms var(--ease-out)}
 .cv-world::before{content:"";position:absolute;left:-12000px;top:-12000px;width:24000px;height:24000px;pointer-events:none;
   background-image:radial-gradient(circle,var(--line-strong) 1.1px,transparent 1.6px);background-size:32px 32px;background-position:-4px -4px;opacity:.55}
 .scr[data-grab]{cursor:grabbing}
-/* 细流线与世界一起移动；只有正在执行的分支有短高亮，等待和完成时留下静态连接。 */
+/* 状态迁移有向边：前向/回边曲线带箭头，当前出边流动高亮 */
 .cv-edges{position:absolute;left:0;top:0;width:1px;height:1px;overflow:visible;pointer-events:none;color:var(--text-3)}
-.cv-edges path{fill:none;stroke:currentColor;stroke-width:1.1;stroke-opacity:.52;vector-effect:non-scaling-stroke}
-.cv-edges .cv-flow{stroke:var(--brand);stroke-width:1.6;stroke-opacity:0;stroke-dasharray:2.5 97.5;stroke-linecap:round;animation:cv-flow 6s linear infinite;animation-play-state:paused}
-.cv-edges .live>.cv-flow{stroke-opacity:.8;animation-play-state:running}
+.cv-edges path{fill:none;stroke:currentColor;stroke-width:1.25;stroke-opacity:.42;vector-effect:non-scaling-stroke}
+.cv-edges .traversed>.cv-base{stroke:var(--green);stroke-opacity:.58}
+.cv-edges .entry>.cv-base{stroke-dasharray:4 4;stroke-opacity:.38}
+.cv-edges .back>.cv-base{stroke-dasharray:5 4}
+.cv-edges .cv-flow{stroke:var(--brand);stroke-width:1.8;stroke-opacity:0;stroke-dasharray:3 97;stroke-linecap:round;animation:cv-flow 4.8s linear infinite;animation-play-state:paused}
+.cv-edges .live>.cv-flow{stroke-opacity:.88;animation-play-state:running}
 .cv-edges.paused .cv-flow{animation-play-state:paused}
 .cv-edges.flow-off .cv-flow{display:none;animation:none}
 @keyframes cv-flow{to{stroke-dashoffset:-100}}
+.sm-edge-labels{position:absolute;left:0;top:0;pointer-events:none}
+.sm-edge-pill{position:absolute;transform:translate(-50%,-50%);padding:1px 7px;border-radius:999px;border:1px solid var(--line);
+  background:var(--bg-2);color:var(--text-3);font:500 10.5px/1.45 var(--mono);white-space:nowrap;box-shadow:0 2px 8px rgba(0,0,0,.22)}
+.sm-edge-pill.traversed{border-color:color-mix(in srgb,var(--green) 35%,transparent);color:var(--text-2)}
+.sm-edge-pill.live{border-color:color-mix(in srgb,var(--brand) 55%,transparent);color:var(--brand-hi);background:color-mix(in srgb,var(--brand) 10%,var(--bg-2))}
+[data-theme=light] .sm-edge-pill.live{color:var(--brand-lo)}
 /* 整理布局：卡片滑到新位置 */
 .cv-world.arranging>.cv-card{transition:left 420ms var(--ease-out),top 420ms var(--ease-out),box-shadow 240ms var(--ease),opacity 400ms var(--ease)}
-.cv-card{--rc:var(--brand);position:absolute;width:380px;padding:4px;border-radius:var(--r-xl);cursor:grab;overflow:hidden;
-  background:var(--bg-2);box-shadow:0 0 0 1px var(--line),0 18px 40px -20px rgba(0,0,0,.7);
+.cv-card{--rc:var(--brand);position:absolute;width:300px;padding:12px 14px;border-radius:var(--r-xl);cursor:grab;overflow:hidden;
+  background:var(--bg-2);box-shadow:0 0 0 1px var(--line),0 18px 40px -20px rgba(0,0,0,.65);
   transition:box-shadow 240ms var(--ease),opacity 400ms var(--ease)}
-.cv-card:hover{box-shadow:0 0 0 1px var(--line-strong),0 22px 48px -20px rgba(0,0,0,.75)}
-.cv-card.drag{cursor:grabbing;box-shadow:0 0 0 1px var(--line-strong),0 30px 64px -22px rgba(0,0,0,.85)}
-.cv-card.wait{box-shadow:0 0 0 1px color-mix(in srgb,var(--orange) 55%,transparent),0 18px 40px -20px rgba(0,0,0,.7);background:color-mix(in srgb,var(--orange) 6%,var(--bg-2))}
-.cv-card.bad{box-shadow:0 0 0 1px color-mix(in srgb,var(--red) 30%,transparent),0 18px 40px -20px rgba(0,0,0,.7)}
-.cv-card.ok{opacity:.8}
-.cv-card.dead{opacity:.65}
-.cv-card.wait{--rc:var(--orange)}.cv-card.bad{--rc:var(--red)}
 .cv-card:hover{box-shadow:0 0 0 1px color-mix(in srgb,var(--rc) 65%,var(--line-strong)),0 22px 48px -20px rgba(0,0,0,.75)}
-.cv-card>.s:hover{background:transparent}
-.cv-card>.s.open:hover{background:var(--layer-1)}
-.cv-card .s-quick,.cv-card .s-more,.cv-card .it-acts{display:none}
-.cv-card .it-tick{pointer-events:none} /* 挂着看的大屏：手滑点一下不改任务状态，拖动也能从勾上起手 */
-.cv-card .s-head{cursor:inherit}
-.cv-card .s-l1{padding-right:0!important}
-.cv-card .s-prog{display:block!important}
-.cv-card .s-items .pad{max-height:280px;overflow:auto}
-.cv-module{width:320px;padding:0}
-.cv-module.ancestor{width:220px}
+.cv-card.drag{cursor:grabbing;box-shadow:0 0 0 1px var(--line-strong),0 30px 64px -22px rgba(0,0,0,.85)}
+.cv-card.wait{--rc:var(--orange);box-shadow:0 0 0 1px color-mix(in srgb,var(--orange) 55%,transparent),0 18px 40px -20px rgba(0,0,0,.7);background:color-mix(in srgb,var(--orange) 6%,var(--bg-2))}
+.cv-card.bad{--rc:var(--red);box-shadow:0 0 0 1px color-mix(in srgb,var(--red) 45%,transparent),0 18px 40px -20px rgba(0,0,0,.7);background:color-mix(in srgb,var(--red) 5%,var(--bg-2))}
+.cv-card.ok{opacity:.88}
+.cv-card.dead{opacity:.65}
+[data-theme=light] .cv-card{box-shadow:0 0 0 1px var(--line-strong),0 12px 28px -16px rgba(0,0,0,.14)}
+[data-theme=light] .cv-card:hover{box-shadow:0 0 0 1px color-mix(in srgb,var(--rc) 55%,var(--line-strong)),0 16px 34px -16px rgba(0,0,0,.2)}
+[data-theme=light] .sm-node.future{background:color-mix(in srgb,var(--bg) 55%,var(--bg-2));box-shadow:0 0 0 1px var(--line)}
+[data-theme=light] .sm-node.current{box-shadow:0 0 0 1.5px color-mix(in srgb,var(--brand) 72%,transparent),0 14px 30px -16px color-mix(in srgb,var(--brand) 25%,rgba(0,0,0,.14))}
+[data-theme=light] .sm-edge-pill{box-shadow:0 2px 6px rgba(0,0,0,.08)}
+.sm-root .cv-result-summary{padding:6px 0 0;border-top:1px solid var(--line-soft)}
+.sm-root .cv-q{margin:2px 0 0}
+/* 会话根锚卡（sm-root）与状态机节点卡（sm-node） */
+.sm-root{width:300px;display:flex;flex-direction:column;gap:8px}
+.sm-root-top{display:flex;align-items:center;gap:8px;min-width:0}
+.sm-root-top .sm-badge{margin-left:auto;padding:1px 7px;border-radius:999px;font-size:10px;color:var(--text-3);border:1px solid var(--line);background:var(--layer-2);flex:none}
+.sm-root-top .sm-badge.explicit{color:var(--brand);border-color:color-mix(in srgb,var(--brand) 38%,transparent);background:color-mix(in srgb,var(--brand) 10%,transparent)}
+.sm-root-title{font-size:13.5px;font-weight:600;line-height:1.4;color:var(--text-1);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;cursor:pointer}
+.sm-root-foot{display:flex;align-items:center;gap:8px;font-size:11px;color:var(--text-3)}
+.sm-root-foot .sm-act{margin-left:auto;display:flex;gap:4px;opacity:0;transition:opacity var(--t-hover) var(--ease)}
+.sm-root:hover .sm-act,.sm-root:focus-within .sm-act{opacity:1}
+.sm-root-foot button{padding:2px 7px;border-radius:var(--r-sm);background:var(--layer-3);color:var(--text-2);font-size:11px}
+.sm-root-foot button:hover{background:var(--active);color:var(--text-1)}
+.sm-node{width:248px;padding:12px 14px;display:flex;flex-direction:column;gap:8px}
+.sm-node.future{opacity:.72;box-shadow:0 0 0 1px var(--line-strong),0 10px 26px -18px rgba(0,0,0,.5);background:color-mix(in srgb,var(--bg-2) 82%,var(--bg))}
+.sm-node.current{opacity:1;background:linear-gradient(160deg,color-mix(in srgb,var(--brand) 11%,var(--bg-2)),var(--bg-2) 65%);
+  box-shadow:0 0 0 1.5px color-mix(in srgb,var(--brand) 72%,transparent),0 20px 44px -18px color-mix(in srgb,var(--brand) 28%,rgba(0,0,0,.7))}
+.sm-node.wait.current{background:linear-gradient(160deg,color-mix(in srgb,var(--orange) 13%,var(--bg-2)),var(--bg-2) 65%);
+  box-shadow:0 0 0 1.5px color-mix(in srgb,var(--orange) 75%,transparent),0 20px 44px -18px rgba(0,0,0,.75)}
+.sm-node.bad.current{background:linear-gradient(160deg,color-mix(in srgb,var(--red) 12%,var(--bg-2)),var(--bg-2) 65%);
+  box-shadow:0 0 0 1.5px color-mix(in srgb,var(--red) 75%,transparent),0 20px 44px -18px rgba(0,0,0,.75)}
+.sm-node-head{display:flex;align-items:center;gap:7px;min-width:0;cursor:pointer;text-align:left;width:100%}
+.sm-kind{flex:none;padding:1px 6px;border-radius:999px;font-size:10px;font-weight:500;color:var(--text-3);background:var(--layer-3);border:1px solid var(--line)}
+.sm-node.current .sm-kind{color:var(--brand-hi);border-color:color-mix(in srgb,var(--brand) 45%,transparent);background:color-mix(in srgb,var(--brand) 14%,transparent)}
+[data-theme=light] .sm-node.current .sm-kind{color:var(--brand-lo)}
+.sm-node.visited:not(.current) .sm-kind{color:var(--green);border-color:color-mix(in srgb,var(--green) 35%,transparent)}
+.sm-node.terminal .sm-kind{color:var(--green)}
+.sm-node.error .sm-kind{color:var(--red)}
+.sm-node-count{margin-left:auto;font-size:11px;color:var(--text-3);flex:none}
+.sm-node-label{font-size:13.5px;font-weight:600;line-height:1.35;color:var(--text-1);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sm-node-step{font-size:11.5px;line-height:1.45;color:var(--text-3);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;padding-left:8px;border-left:2px solid var(--line)}
+.sm-node.current .sm-node-step{color:var(--text-1);border-left-color:var(--brand)}
+.sm-node-id{font:400 10px var(--mono);color:var(--text-4)}
+.cv-ring{flex:none;width:1.15em;height:1.15em;transform:rotate(-90deg)}
+.cv-ring circle{fill:none;stroke:var(--line-strong);stroke-width:2.4}
+.cv-ring .fg{stroke:var(--brand);stroke-linecap:round}
+.cv-ring.wait .fg{stroke:var(--orange)}
+.cv-ring.bad .fg{stroke:var(--red)}
 .cv-parent-context{padding:12px 14px}
 .cv-parent-context strong{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;color:var(--text-2)}
 .cv-parent-context span{display:block;margin-top:5px;font-size:12px;color:var(--text-2)}
@@ -1380,45 +1464,12 @@ html.nocur .scr-esc{opacity:0}
 .cv-result.failed{color:var(--red)}.cv-result.unknown{color:var(--orange)}.cv-result.passed{color:var(--green)}
 .cv-result-summary{padding:6px 14px 10px;font-size:11px;color:var(--text-4);line-height:1.6}
 .cv-child-summary{padding:0 12px 10px}.cv-child-summary button{border:0;background:none;color:var(--text-2);font:inherit;font-size:12px;cursor:pointer}
-/* 左栏任务列表：和面板侧栏一样的行。细环 + 单行标题 + 右侧计数，第二行灰字；只有等你、等依赖、失败上色，选中只用底色 */
-.cv-rail{display:flex;flex-direction:column;flex:1;min-height:0}
-.cv-rail-h{display:flex;align-items:center;gap:.45em;flex:none;height:2em;padding:0 .3em 0 .55em;font-size:.82em;color:var(--text-4)}
-.cv-rail-h b{font-weight:500;color:var(--text-3)}
-.cv-rail-h button{display:grid;place-items:center;width:1.9em;height:1.9em;margin-left:auto;padding:0;border-radius:var(--r);color:var(--text-4);
-  transition:background-color var(--t-hover) var(--ease),color var(--t-hover) var(--ease)}
-.cv-rail-h button:hover{background:var(--hover);color:var(--text-1)}
-.cv-rail-h button:focus-visible{outline:2px solid var(--brand);outline-offset:-2px}
-.cv-rail-h svg{width:1.05em;height:1.05em;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
-.scr-side:not([data-peek]) .cv-rail[data-compact] .cv-rail-h{justify-content:center;padding:0}
-.scr-side:not([data-peek]) .cv-rail[data-compact] .cv-rail-h>span,.scr-side:not([data-peek]) .cv-rail[data-compact] .cv-rail-h>b{display:none}
-.scr-side:not([data-peek]) .cv-rail[data-compact] .cv-rail-h button{margin:0}
-.cv-rail-list{display:flex;flex-direction:column;gap:1px;min-height:0;margin-top:.25em;overflow:auto;scrollbar-width:none;overscroll-behavior:contain}
-.cv-rail-list::-webkit-scrollbar{display:none}
-.cv-rail-task{--tone:var(--text-3);display:flex;align-items:flex-start;gap:.65em;flex:none;width:100%;min-width:0;padding:.5em .55em;border-radius:var(--r-lg);
-  color:var(--text-2);text-align:left;transition:background-color var(--t-hover) var(--ease)}
-.cv-rail-task:hover{background:var(--hover)}
-.cv-rail-task[aria-pressed=true]{background:var(--active);color:var(--text-1)}
-.cv-rail-task:focus-visible{outline:2px solid var(--brand);outline-offset:-2px}
-.cv-rail-task.run{--tone:var(--brand)}
-.cv-rail-task.wait,.cv-rail-task.dep{--tone:var(--orange)}
-.cv-rail-task.bad{--tone:var(--red)}
-.cv-ring{flex:none;width:1.15em;height:1.15em;margin-top:.12em;transform:rotate(-90deg)}
-.cv-ring circle{fill:none;stroke:var(--line-strong);stroke-width:2.4}
-.cv-ring .fg{stroke:var(--tone);stroke-linecap:round}
-.cv-rail-copy{display:flex;flex-direction:column;gap:.2em;flex:1;min-width:0}
-.cv-rail-line{display:flex;align-items:baseline;gap:.6em;min-width:0}
-.cv-rail-label{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.95em;font-weight:500;line-height:1.35}
-.cv-rail-count{flex:none;font-size:.8em;color:var(--text-4)}
-.cv-rail-meta{display:flex;gap:.45em;min-width:0;font-size:.8em;line-height:1.4;color:var(--text-4)}
-.cv-rail-meta>*{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.cv-rail-meta em{flex:none;font-style:normal;color:var(--tone)}
-.cv-rail-task.idle .cv-rail-meta em{color:var(--text-3)}
-.cv-rail-meta>span{flex:1}
-.scr-side:not([data-peek]) .cv-rail[data-compact] .cv-rail-list{align-items:center;gap:.2em}
-.scr-side:not([data-peek]) .cv-rail[data-compact] .cv-rail-task{justify-content:center;width:2.9em;padding:.65em 0}
-.scr-side:not([data-peek]) .cv-rail[data-compact] .cv-ring{width:1.45em;height:1.45em;margin:0}
-.scr-side:not([data-peek]) .cv-rail[data-compact] .cv-rail-copy{display:none}
-/* 面板顶栏：全局数字内联排开，和面板列表标题行同一节奏；右侧放结束入口 */
+.sm-history{margin-top:8px;padding-top:10px;border-top:1px solid var(--line-soft)}
+.sm-history h3{font-size:11.5px;color:var(--text-3);margin-bottom:6px;font-weight:600}
+.sm-history li{display:flex;align-items:baseline;gap:8px;padding:4px 0;font-size:11.5px;color:var(--text-2);list-style:none}
+.sm-history li time{font-size:10.5px;color:var(--text-4);flex:none}
+.sm-history li code{font-family:var(--mono);font-size:10.5px;color:var(--brand)}
+/* 面板顶栏：全局数字内联排开，和面板列表标题行同一节奏 */
 .scr-title{min-width:0;max-width:30%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:1em;font-weight:600;color:var(--text-1)}
 .scr-kpis{display:flex;align-items:center;gap:1.6em;min-width:0;overflow-x:auto;scrollbar-width:none}
 .scr-kpi{display:flex;align-items:baseline;gap:.4em;flex:none;font-size:.88em;color:var(--text-3);line-height:1}
@@ -1526,6 +1577,7 @@ html[data-view=marquee],html[data-view=marquee] body{background:transparent!impo
 <div id="root"></div>
 <div class="toasts" id="toasts" aria-live="polite"></div>
 <div class="overlay" id="guide" hidden><div class="dialog" role="dialog" aria-label="接入 agent" id="guide-box"></div></div>
+<script src="./state-machine.js"></script>
 <script>
 (() => {
 'use strict';
@@ -1655,6 +1707,7 @@ const TR = {
   '展开悬浮窗看全部 ': 'Open the window to see all', '提醒': 'Alerts', '进行中的颜色': 'Running color',
   '在跑': 'running', '项等你': 'need you', '今天勾了': 'checked today', '没有要你处理的': 'Nothing needs you', '子任务在等你': 'A child task needs you', '任务': 'Tasks',
   '收起任务栏': 'Collapse task list', '展开任务栏': 'Expand task list', '已结束，子任务未收尾': 'Ended, child tasks unfinished', '任务进度导航': 'Task progress',
+  '召回': 'Recall', '重新聚焦': 'Focus', '自动召回：': 'Auto-recalled: ', '状态机契约': 'State machine', '线性退化': 'Linear flow', '迁移时间线': 'Transition timeline', '起点': 'Start', '终态': 'Terminal', '等待': 'Wait', '异常': 'Error', '阶段': 'State', '点击查看状态步骤与迁移历史': 'Click to inspect steps & transition history', '切换任务（快捷键 [ / ] 或 T）': 'Switch tasks ([ / ] or T)', '快捷键 [ / ] 切换，T 展开列表': '[ / ] switch, T toggle list', '短周期自动归档已开启（3m / 15m）': 'Auto-archive on (3m ended / 15m quiet)', '暂无已归档会话。': 'No archived sessions.', '有新进展或手动点召回即可自动恢复上屏。': 'New agent progress or manual recall restores it to canvas.', '状态机异常，正在同步服务端状态…': 'State invariant warning, resyncing…', '详情': 'Details', '无匹配步骤。': 'No matching steps.', '步': 'steps',
 };
 const PUNCT = { '，': ', ', '。': '. ', '：': ': ', '（': ' (', '）': ')', '「': '“', '」': '”', '、': ', ', '？': '? ', '！': '! ', '；': '; ' };
 let trRe = null;
@@ -1669,7 +1722,7 @@ const EV_TR = [
   [/^回到写清单/, 'Back to planning'], [/^继续执行/, 'Resumed'], [/^等你/, 'Waiting'], [/^受阻/, 'Blocked'], [/^完成/, 'Done'], [/^失败/, 'Failed'], [/^取消/, 'Cancelled'],
   [/^重开 #/, 'Reopened #'], [/^开始 #/, 'Started #'], [/^勾选 #/, 'Checked #'], [/^跳过 #/, 'Skipped #'], [/^卡住 #/, 'Stuck #'], [/^删掉 #/, 'Deleted #'],
   [/^写好清单：(\d+) 项/, 'Checklist: $1 items'], [/^追加 (\d+) 项/, 'Added $1 items'], [/^调整清单：新增 (\d+)，移除 (\d+)，共 (\d+) 项/, 'Checklist changed: +$1, −$2, $3 total'],
-  [/^重新关联到这个会话/, 'Re-attached'], [/^有新进展，移出归档/, 'Unarchived: new activity'], [/^登记会话/, 'Registered'], [/^通知：/, 'Note: '],
+  [/^重新关联到这个会话/, 'Re-attached'], [/^有新进展，移出归档/, 'Unarchived: new activity'], [/^登记会话/, 'Registered'], [/^通知：/, 'Note: '], [/^自动按策略/, 'Auto-archived'],
 ];
 function evTr(t) {
   if (!EN || !t) return t || '';
@@ -1966,33 +2019,60 @@ async function connect() {
   } catch {
     return startDemo();
   }
-  await reload();
+  // Subscribe before the first snapshot. The same barrier is needed when
+  // EventSource reconnects after a gap or a slow subscriber is dropped.
   const es = new EventSource('/api/stream');
-  es.addEventListener('hello', () => { if (S.conn === 'lost') reload(); S.conn = 'live'; schedule(); });
-  es.addEventListener('session', e => { ingest(JSON.parse(e.data)); scheduleData(); });
-  es.addEventListener('sessions', e => { for (const session of JSON.parse(e.data)) ingest(session); scheduleData(); });
-  es.addEventListener('notice', e => { ingestNotice(JSON.parse(e.data)); scheduleData(); });
-  es.addEventListener('notices-cleared', () => { S.notices = []; S.fresh = new Set(); schedule(); }); // 托盘预览或别的页面清空了
-  es.addEventListener('deleted', e => {
+  es.addEventListener('hello', () => { reload(); });
+  const listen = (kind, apply) => es.addEventListener(kind, e => {
+    if (!pendingSnapshot) { apply(e); return; }
+    if (pendingSnapshot.length >= 512) reload();
+    pendingSnapshot.push(() => apply(e));
+  });
+  listen('session', e => { ingest(JSON.parse(e.data)); scheduleData(); });
+  listen('sessions', e => { for (const session of JSON.parse(e.data)) ingest(session); scheduleData(); });
+  listen('recall', e => {
+    const payload = JSON.parse(e.data);
+    if (payload?.session) {
+      ingest(payload.session);
+      if (SCREEN) {
+        CV.recallBanner = { id: payload.session.id, title: payload.session.title, reason: payload.reason || 'progress', at: Date.now() };
+        CV.focusSid = payload.session.parentId && !S.sessions.get(payload.session.parentId)?.archived ? payload.session.parentId : payload.session.id;
+        CV.overview = false;
+        cvRequestFocus?.();
+      }
+      scheduleData();
+    }
+  });
+  listen('notice', e => { ingestNotice(JSON.parse(e.data)); scheduleData(); });
+  listen('notices-cleared', () => { S.notices = []; S.fresh = new Set(); schedule(); }); // 托盘预览或别的页面清空了
+  listen('deleted', e => {
     const gone = new Set(JSON.parse(e.data).ids);
     for (const id of gone) S.sessions.delete(id);
     S.notices = S.notices.filter(n => !gone.has(n.sessionId));
     if (gone.has(S.sel)) S.sel = null;
     schedule();
   });
-  es.onerror = () => { S.conn = 'lost'; schedule(); };
+  es.onerror = () => { pendingSnapshot = null; clearTimeout(snapshotRetry); S.conn = 'lost'; schedule(); };
 }
+let pendingSnapshot = null, snapshotRetry;
 async function reload() {
+  clearTimeout(snapshotRetry);
+  const backlog = pendingSnapshot = [];
   try {
     const [ss, ns, act] = await Promise.all([fetch('/api/sessions?archived=1').then(r => r.json()), fetch('/api/notices').then(r => r.json()),
       fetch('/api/activity').then(r => r.json()).catch(() => ({}))]);
+    if (pendingSnapshot !== backlog) return;
     S.activity = act;
     S.sessions = new Map(ss.map(s => [s.id, s]));
     S.notices = ns;
     S.conn = 'live';
   } catch {
+    if (pendingSnapshot !== backlog) return;
     S.conn = 'lost';
+    snapshotRetry = setTimeout(reload, 3000);
   }
+  pendingSnapshot = null;
+  for (const apply of backlog) apply();
   S.ready = true;
   schedule();
 }
@@ -2054,13 +2134,39 @@ function demoSession(id, agent, title, startedAgo, rows, extra = {}) {
 }
 function startDemo() {
   S.conn = 'demo';
+  const smDemo = {
+    initial: 'repro',
+    current: 'fix',
+    source: 'explicit',
+    states: [
+      { id: 'repro', label: '复现断网', kind: 'initial' },
+      { id: 'locate', label: '定位原因', kind: 'normal' },
+      { id: 'fix', label: '修复重连', kind: 'normal' },
+      { id: 'verify', label: '验证回归', kind: 'normal' },
+      { id: 'done', label: '完成交付', kind: 'terminal' },
+    ],
+    transitions: [
+      { id: 't1', from: 'repro', to: 'locate', event: 'reproduced' },
+      { id: 't2', from: 'locate', to: 'fix', event: 'root_found' },
+      { id: 't3', from: 'fix', to: 'verify', event: 'patched' },
+      { id: 't4', from: 'verify', to: 'fix', event: 'retry' },
+      { id: 't5', from: 'verify', to: 'done', event: 'verified' },
+    ],
+    history: [
+      { at: now() - 22 * MIN, from: 'repro', to: 'locate', event: 'reproduced' },
+      { at: now() - 14 * MIN, from: 'locate', to: 'fix', event: 'root_found' },
+    ],
+  };
+  const demo1 = demoSession('s_demo01', 'codex', '断网重连后登录状态没刷新', 26, [
+    ['复现：断网 10 秒再恢复，顶栏还显示已登录', 'done', 6, '本地复现，日志里 session.refresh 没有触发'],
+    ['定位重连后为什么没有重新拉取会话', 'done', 9, 'ws/client.ts 重连只恢复了消息订阅'],
+    ['重连成功后补一次会话刷新', 'done', 7, '改 ws/client.ts、auth/store.ts 两处'],
+    ['补单测：重连后状态会刷新', 'doing'], ['跑一遍 e2e', 'todo'], ['手动拔网线验证两次', 'todo'], ['写变更说明', 'todo'],
+  ], { workspace: '~/code/web-app', link: 'codex://threads/demo', stateMachine: smDemo });
+  const states1 = ['repro', 'locate', 'fix', 'fix', 'verify', 'verify', 'done'];
+  demo1.items.forEach((it, idx) => { it.stateId = states1[idx] || 'done'; });
   const list = [
-    demoSession('s_demo01', 'codex', '断网重连后登录状态没刷新', 26, [
-      ['复现：断网 10 秒再恢复，顶栏还显示已登录', 'done', 6, '本地复现，日志里 session.refresh 没有触发'],
-      ['定位重连后为什么没有重新拉取会话', 'done', 9, 'ws/client.ts 重连只恢复了消息订阅'],
-      ['重连成功后补一次会话刷新', 'done', 7, '改 ws/client.ts、auth/store.ts 两处'],
-      ['补单测：重连后状态会刷新', 'doing'], ['跑一遍 e2e', 'todo'], ['手动拔网线验证两次', 'todo'], ['写变更说明', 'todo'],
-    ], { workspace: '~/code/web-app', link: 'codex://threads/demo' }),
+    demo1,
     demoSession('s_demo02', 'claude', '配置非法时服务启动直接报错', 52, [
       ['读配置加载与校验链路', 'done', 8, 'config/load.rs 只在第一次请求时校验'],
       ['启动阶段提前校验并给出字段级错误', 'done', 14, '新增 Config::validate'],
@@ -4034,8 +4140,9 @@ function renderPanel() {
 //   完成任务立即移出主画布，结果留在有界历史列表；模块只看当前分支，前后流程收成数量入口。
 //   卡片与视图只在事件发生时过渡；细流线仅在对应分支正在执行时流动。
 // ======================================================================
-const CV_GAP = 24, CV_ARROW = 72, CV_COLS = 3, CV_ZMIN = 0.25, CV_ZMAX = 2.5, CV_ZFIT = 1.25, CV_RAIL_FORCE = 960;
-const CV = { direction: 'horizontal', follow: true, followScope: 'current', overview: false, minimap: true, edgeFlow: true, railCompact: false, more: false, mapBounds: null, mapDrag: null, detail: null, detailFilter: 'all', focusOwner: '', focusSid: '', forcedSession: '', pos: new Map(), nodes: new Map(), openModules: new Set(), allModules: new Set(), moduleLists: new Map(), history: false, cleanup: false, historyOpen: new Set(), topology: null, focusTopology: null, needsFocus: false, migrateLayout: false, needsArrange: false, pendingReveal: new Set(), revealT: 0, interacting: false, view: null, zi: new Map(), zTop: 1, userAt: 0, anim: false, arranging: 0, drag: '', rendered: false, waitIdx: -1 };
+const CV_GAP = 24, CV_ARROW = 72, CV_COLS = 3, CV_ZMIN = 0.25, CV_ZMAX = 2.5, CV_ZFIT = 1.25;
+const SM_API = () => (typeof TickStateMachine !== 'undefined' ? TickStateMachine : null);
+const CV = { direction: 'horizontal', follow: true, followScope: 'current', overview: false, minimap: true, edgeFlow: true, more: false, tasksOpen: false, archivedOpen: false, mapBounds: null, mapDrag: null, detail: null, detailFilter: 'all', focusOwner: '', focusSid: '', forcedSession: '', pos: new Map(), nodes: new Map(), edges: [], smAnalysis: new Map(), history: false, cleanup: false, historyOpen: new Set(), topology: null, focusTopology: null, needsFocus: false, migrateLayout: false, needsArrange: false, pendingReveal: new Set(), revealT: 0, interacting: false, view: null, zi: new Map(), zTop: 1, userAt: 0, anim: false, arranging: 0, drag: '', rendered: false, waitIdx: -1, recallBanner: null, sentinelError: '', resyncAt: 0 };
 const cvClamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 // 找一块不压着别的卡的空位：候选点取原点、已有卡片的右侧和下方（隔一个间距），最多 cols 列，先靠上再靠左。
 // limitX 给定时直接当作 x 的上限（整理布局时，宽的父子块用它保证右边缘不超出窗口）
@@ -4075,6 +4182,14 @@ function cvEdgePath(a, b) {
 // 每个根会话从同一条左侧起点出发，子流程按深度向右延伸；不同根会话竖排成独立 lane。
 // nodes: [{ id, parentId, w, h }]，返回 Map(id → {x, y})
 function cvArrangeLayout(nodes, vw, direction = CV.direction) {
+  const api = SM_API();
+  const enriched = nodes.map(n => {
+    const meta = CV.nodes?.get?.(n.id);
+    return meta ? { ...meta, ...n } : n;
+  });
+  if (api && enriched.some(n => n.nodeType === 'state')) {
+    return api.layoutStateMachineGraph(enriched, direction, new Map(enriched.map(n => [n.id, { w: n.w, h: n.h }])));
+  }
   if (direction === 'vertical') {
     const swapped = nodes.map(n => ({ ...n, w: n.h, h: n.w }));
     return new Map([...cvArrangeLayout(swapped, vw, 'horizontal')].map(([id, p]) => [id, { x: p.y, y: p.x }]));
@@ -4166,43 +4281,30 @@ function cvModuleScope(owner) {
   const first = indices.length ? Math.min(...indices) : items.length, last = indices.length ? Math.max(...indices) : items.length;
   return { groups: list, focus, before: list.filter(g => g.last < first), after: list.filter(g => g.first > last), other: list.filter(g => g.last >= first && g.first <= last && !focus.has(g.path)) };
 }
-// 模块只投影到画布，不创建会话。分组路径中的 " / " 表示下一层，原单级分组仍然是一张模块卡。
-function cvFlowNodes(sessions = cvCards()) {
-  const nodes = [...sessions];
-  for (const owner of sessions) {
-    if (isEnded(owner)) continue;
-    const focus = cvModuleScope(owner).focus;
-    const groups = new Map();
-    for (const item of owner.items || []) {
-      const parts = (item.group || '').split(' / ').map(p => p.trim()).filter(Boolean);
-      for (let depth = 1; depth <= parts.length; depth++) {
-        const path = parts.slice(0, depth), key = JSON.stringify(path);
-        let node = groups.get(key);
-        if (!node) {
-          const parent = depth === 1 ? owner.id : `${owner.id}:module:${JSON.stringify(path.slice(0, -1))}`;
-          node = { id: `${owner.id}:module:${key}`, parentId: parent, ownerId: owner.id, modulePath: path.join(' / '), title: path.at(-1), items: [], allItems: [] };
-          groups.set(key, node);
-        }
-        node.allItems.push(item);
-        if (depth === parts.length) node.items.push(item);
-      }
-    }
-    for (const node of groups.values()) {
-      if (![...focus].some(path => path === node.modulePath || path.startsWith(node.modulePath + ' / '))) continue;
-      node.done = node.allItems.filter(it => ['done', 'skipped'].includes(it.status)).length;
-      node.total = node.allItems.length;
-      node.status = node.done === node.total ? 'done' : node.allItems.some(it => it.status === 'blocked') ? 'blocked' : owner.status === 'running' && node.allItems.some(it => it.status === 'doing') ? 'running' : 'planning';
-      node.updatedAt = owner.updatedAt;
-      node.focusLeaf = focus.has(node.modulePath);
-      nodes.push(node);
+// 状态机投影：每个活跃根/子会话输出 1 张会话锚卡 + N 张状态节点卡，以及带标签的有向迁移边。
+function cvFlowGraph(sessions = cvCards()) {
+  const api = SM_API();
+  if (!api) return { nodes: [...sessions], edges: [] };
+  const activeSessions = sessions.filter(s => !s.canvasContext);
+  const contextSessions = sessions.filter(s => s.canvasContext).map(s => ({ ...s, nodeType: 'session' }));
+  const built = api.buildCanvasStateMachines(activeSessions);
+  const idSet = new Set(built.nodes.map(n => n.id));
+  const childEdges = [];
+  for (const s of sessions) {
+    if (s.parentId && idSet.has(s.parentId) && idSet.has(s.id)) {
+      childEdges.push({ id: `${s.parentId}->${s.id}`, fromId: s.parentId, toId: s.id, event: '', kind: 'child', active: s.status === 'running' || s.status === 'planning', traversed: true, backEdge: false });
     }
   }
-  return nodes;
+  return { nodes: [...contextSessions, ...built.nodes], edges: [...built.edges, ...childEdges] };
+}
+function cvFlowNodes(sessions = cvCards()) {
+  return cvFlowGraph(sessions).nodes;
 }
 const cvNode = id => CV.nodes.get(id) || S.sessions.get(id);
 const cvFlowing = node => {
-  const owner = node?.ownerId ? S.sessions.get(node.ownerId) : node;
-  const doing = node?.ownerId ? node.allItems.some(it => it.status === 'doing') : node?.status === 'running';
+  const owner = node?.ownerId ? (S.sessions.get(node.ownerId) || node.session) : node;
+  if (node?.nodeType === 'state') return !!node.isCurrent && owner?.status === 'running' && !isDormant(owner);
+  const doing = node?.ownerId ? (node.allItems || node.items || []).some(it => it.status === 'doing') : node?.status === 'running';
   return doing && owner?.status === 'running' && !isDormant(owner);
 };
 const scrDate = () => new Date().toLocaleDateString(EN ? 'en-US' : 'zh-CN', { month: 'long', day: 'numeric', weekday: 'long' });
@@ -4213,7 +4315,7 @@ function cvSave() {
   clearTimeout(cvSaveT);
   cvSaveT = setTimeout(() => {
     const ids = new Set(cvFlowNodes([...S.sessions.values()]).map(n => n.id));
-    store.set('canvas', { layoutVersion: 3, direction: CV.direction, follow: CV.follow, followScope: CV.followScope, minimap: CV.minimap, edgeFlow: CV.edgeFlow, railCompact: CV.railCompact, focusSid: CV.focusSid, topology: CV.topology, pos: Object.fromEntries([...CV.pos].filter(([k]) => ids.has(k))), view: CV.view });
+    store.set('canvas', { layoutVersion: 4, direction: CV.direction, follow: CV.follow, followScope: CV.followScope, minimap: CV.minimap, edgeFlow: CV.edgeFlow, focusSid: CV.focusSid, topology: CV.topology, pos: Object.fromEntries([...CV.pos].filter(([k]) => ids.has(k))), view: CV.view });
   }, 300);
 }
 function cvLoad() {
@@ -4223,10 +4325,9 @@ function cvLoad() {
   CV.followScope = d?.followScope === 'global' ? 'global' : 'current';
   CV.minimap = d?.minimap !== false;
   CV.edgeFlow = d?.edgeFlow !== false;
-  CV.railCompact = d?.railCompact === true;
   CV.focusSid = typeof d?.focusSid === 'string' ? d.focusSid : '';
-  CV.migrateLayout = !!d && d.layoutVersion !== 3;
-  if (d?.layoutVersion === 3 && typeof d.topology === 'string') CV.topology = d.topology;
+  CV.migrateLayout = !!d && d.layoutVersion !== 4;
+  if (d?.layoutVersion === 4 && typeof d.topology === 'string') CV.topology = d.topology;
   for (const [k, v] of Object.entries(d?.pos || {})) if (Number.isFinite(v?.x) && Number.isFinite(v?.y)) CV.pos.set(k, { x: v.x, y: v.y });
   const v = d?.view;
   if (v && [v.x, v.y, v.z].every(Number.isFinite) && v.z >= CV_ZMIN && v.z <= CV_ZMAX) CV.view = { x: v.x, y: v.y, z: v.z };
@@ -4366,8 +4467,14 @@ function cvFitView(anim) {
     const executing = cvExecutionLeaf(CV.focusSid);
     target = owner || family.find(n => n.id === executing) || CV.nodes.get(CV.focusSid);
     const path = new Set(); let at = target;
-    while (at && !path.has(at.id)) { path.add(at.id); at = CV.nodes.get(at.parentId); }
+    while (at && !path.has(at.id)) { path.add(at.id); at = CV.nodes.get(at.parentId || at.ownerId); }
     selected = els.filter(el => path.has(el.dataset.cvid));
+    if (!CV.focusOwner && !CV.pendingWait && !CV.autoTarget && CV.direction !== 'vertical') {
+      const famIds = new Set(family.map(n => n.id));
+      const famEls = els.filter(el => famIds.has(el.dataset.cvid));
+      const famRects = famEls.map(el => { const p = CV.pos.get(el.dataset.cvid); return p && { ...p, w: el.offsetWidth, h: el.offsetHeight }; }).filter(Boolean);
+      if (famRects.length > 1 && cvFit(famRects, area.w, area.h, 0, 24).z >= 0.78) selected = famEls;
+    }
   }
   const rects = selected.map(el => { const p = CV.pos.get(el.dataset.cvid); return p && { ...p, w: el.offsetWidth, h: el.offsetHeight }; }).filter(Boolean);
   if (!rects.length) return;
@@ -4380,11 +4487,14 @@ function cvFitView(anim) {
   // 横向流程往右长：当前路径放得下时靠左对齐，右边留给后面的模块，不再居中后把右侧的子流程挤出面板。
   if (!CV.overview && CV.direction !== 'vertical') CV.view.x = area.x + 24 - Math.min(...rects.map(r => r.x)) * CV.view.z;
   if (!CV.overview && CV.view.z < 1) {
-    const el = selected.find(e => e.dataset.cvid === target?.id), p = target && CV.pos.get(target.id);
+    const directEl = selected.find(e => e.dataset.cvid === target?.id);
+    const pTarget = directEl ? target : (CV.nodes.get(target?.ownerId) || selected.map(e => CV.nodes.get(e.dataset.cvid)).find(Boolean));
+    const elTarget = directEl || selected.find(e => e.dataset.cvid === pTarget?.id) || selected[0];
+    const p = pTarget && CV.pos.get(pTarget.id);
     CV.view.z = 1;
-    if (el && p) {
-      CV.view.x = area.x + (area.w - el.offsetWidth) / 2 - p.x;
-      CV.view.y = (CV.direction === 'vertical' ? Math.max(area.y + 24, area.y + area.h - 24 - el.offsetHeight) : area.y + 24) - p.y;
+    if (elTarget && p) {
+      CV.view.x = area.x + (area.w - elTarget.offsetWidth) / 2 - p.x;
+      CV.view.y = (CV.direction === 'vertical' ? Math.max(area.y + 24, area.y + area.h - 24 - elTarget.offsetHeight) : area.y + 24) - p.y;
     }
   }
   // 镜头时长按屏幕上移动的距离算：近处 320ms，跨任务的远跳最长 760ms。
@@ -4487,14 +4597,27 @@ const cvFollowAllowed = id => CV.followScope === 'global' || cvRootId(CV.nodes.g
 function cvExecutionLeaf(id) {
   const below = (node, ancestor) => {
     const seen = new Set();
-    while (node && !seen.has(node.id)) { if (node.id === ancestor) return true; seen.add(node.id); node = CV.nodes.get(node.parentId); }
+    while (node && !seen.has(node.id)) {
+      if (node.id === ancestor) return true;
+      seen.add(node.id);
+      node = CV.nodes.get(node.ownerId) || CV.nodes.get(node.parentId);
+    }
     return false;
   };
   const nodes = [...CV.nodes.values()];
+  const activeStates = nodes.filter(node => {
+    if (node.nodeType !== 'state' || !node.isCurrent) return false;
+    const owner = S.sessions.get(node.ownerId) || node.session;
+    if (!owner || owner.status !== 'running' || isDormant(owner) || !below(node, id)) return false;
+    if (owner.stateMachine?.source !== 'explicit' && !(node.items || []).some(it => it.status === 'doing')) return false;
+    return !nodes.some(child => !child.ownerId && child.parentId === owner.id && ['running', 'planning'].includes(child.status));
+  });
+  if (activeStates.length) {
+    return activeStates.find(n => n.id === CV.focusOwner || n.id === CV.autoLastLeaf)?.id || activeStates.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))[0]?.id || '';
+  }
   const candidates = nodes.filter(node => {
     const owner = node.ownerId ? S.sessions.get(node.ownerId) : node;
     if (owner?.status !== 'running' || !(node.items || []).some(it => it.status === 'doing') || !below(node, id)) return false;
-    // 有真实子 agent 在执行或准备接棒时，父会话自己的分组汇总也不抢镜头。
     return !nodes.some(child => !child.ownerId && child.parentId === owner.id && ['running', 'planning'].includes(child.status));
   });
   const leaves = candidates.filter(node => !candidates.some(other => other !== node && below(other, node.id)));
@@ -4552,8 +4675,10 @@ function cvFollowGo(changed, force = false) {
   clearTimeout(CV.revealT); CV.revealT = 0;
   cvNewContent(new Set(), false);
 }
-// 会话当前正在执行的模块节点；没有模块时就是会话自己的卡片。
-const cvLeafOf = id => [...CV.nodes.values()].find(n => n.ownerId === id && n.focusLeaf && (n.items || []).some(it => it.status === 'doing'))?.id || id;
+// 会话当前正在执行的激活状态节点；无状态机投影时回到会话卡。
+const cvLeafOf = id => [...CV.nodes.values()].find(n => n.ownerId === id && n.nodeType === 'state' && n.isCurrent)?.id
+  || [...CV.nodes.values()].find(n => n.ownerId === id && n.focusLeaf && (n.items || []).some(it => it.status === 'doing'))?.id
+  || id;
 // 正在更新的节点描一圈品牌色，1.1 秒内向外散开消失；同一节点 3 秒内只描一次，跟随到达的目标不受限。
 function cvPing(id, force = false) {
   const el = [...document.querySelectorAll('.cv-world>.cv-card')].find(e => e.dataset.cvid === id);
@@ -4582,11 +4707,11 @@ function cvLayout() {
     el.style.top = p.y + 'px';
     el.style.visibility = '';
   };
-  if (!rects.size && fresh.length > 1) {
-    // 画布上一张卡都没有位置（第一次打开 / 清过记忆）：一次性按"整理"的排法排好，父子成组、箭头顺畅
-    const arranged = fresh;
+  if ((!rects.size || (fresh.length > 0 && fresh.some(el => CV.nodes.get(el.dataset.cvid)?.nodeType === 'state'))) && !CV.drag && els.size > 1) {
+    // 首次排布、版本迁移、或会话新增状态节点时按有向图泳道整齐排布。
+    const arranged = [...els.values()];
     const pos = cvArrangeLayout(arranged.map(el => ({ id: el.dataset.cvid, parentId: parentOf(el), w: el.offsetWidth, h: el.offsetHeight })), innerWidth);
-    for (const el of arranged) place(el, pos.get(el.dataset.cvid));
+    for (const el of arranged) { const p = pos.get(el.dataset.cvid); if (p) place(el, p); }
     CV.migrateLayout = false; CV.needsArrange = false; cvSave();
   } else {
     const pending = new Map(fresh.map(el => [el.dataset.cvid, el]));
@@ -4644,12 +4769,28 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
 function cvEdges() {
   const world = document.querySelector('.cv-world');
   if (!world) return;
+  const api = SM_API();
   let svg = world.querySelector(':scope>.cv-edges');
   if (!svg) {
     svg = document.createElementNS(SVG_NS, 'svg');
     svg.setAttribute('class', 'cv-edges');
     svg.setAttribute('data-fx', '');
     svg.setAttribute('aria-hidden', 'true');
+    const defs = document.createElementNS(SVG_NS, 'defs');
+    const marker = document.createElementNS(SVG_NS, 'marker');
+    marker.setAttribute('id', 'sm-arrow');
+    marker.setAttribute('viewBox', '0 0 10 10');
+    marker.setAttribute('refX', '8');
+    marker.setAttribute('refY', '5');
+    marker.setAttribute('markerWidth', '6');
+    marker.setAttribute('markerHeight', '6');
+    marker.setAttribute('orient', 'auto-start-reverse');
+    const arrowPath = document.createElementNS(SVG_NS, 'path');
+    arrowPath.setAttribute('d', 'M1 1.5L8.5 5 1 8.5z');
+    arrowPath.setAttribute('fill', 'currentColor');
+    marker.append(arrowPath);
+    defs.append(marker);
+    svg.append(defs);
     world.prepend(svg);
   }
   svg.classList.toggle('paused', !!document.hidden);
@@ -4657,40 +4798,70 @@ function cvEdges() {
   const rects = new Map();
   // 用实际排版位置（offsetLeft / offsetTop）而不是记下的坐标：整理布局的移动动画里，箭头跟着卡片走
   for (const el of world.querySelectorAll(':scope>.cv-card')) if (CV.pos.has(el.dataset.cvid)) rects.set(el.dataset.cvid, { x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight });
-  const existing = new Map([...svg.children].map(g => [g.getAttribute('data-edge'), g]));
-  for (const [id, r] of rects) {
-    const node = cvNode(id), parent = rects.get(node?.parentId);
-    if (!parent) continue;
-    let edge = existing.get(id);
+
+  const edgeList = (CV.edges && CV.edges.length) ? CV.edges : [...rects.keys()].map(id => {
+    const n = cvNode(id);
+    return n?.parentId && rects.has(n.parentId) ? { id, fromId: n.parentId, toId: id, event: '', kind: 'tree', active: cvFlowing(n), traversed: false, backEdge: false } : null;
+  }).filter(Boolean);
+
+  const existing = new Map([...svg.children].filter(el => el.tagName?.toLowerCase() === 'g').map(g => [g.getAttribute('data-edge'), g]));
+  const labelSpecs = [];
+  for (const spec of edgeList) {
+    const fromRect = rects.get(spec.fromId), toRect = rects.get(spec.toId);
+    if (!fromRect || !toRect) continue;
+    let edge = existing.get(spec.id);
     if (!edge) {
       edge = document.createElementNS(SVG_NS, 'g');
-      edge.setAttribute('data-edge', id);
+      edge.setAttribute('data-edge', spec.id);
       for (const name of ['cv-base', 'cv-flow']) {
         const path = document.createElementNS(SVG_NS, 'path');
         path.setAttribute('class', name);
         path.setAttribute('pathLength', '100');
+        if (name === 'cv-base') path.setAttribute('marker-end', 'url(#sm-arrow)');
         edge.append(path);
       }
       svg.append(edge);
     }
-    existing.delete(id);
-    edge.classList.toggle('live', cvFlowing(node));
-    const d = cvEdgePath(parent, r);
-    for (const path of edge.children) if (path.getAttribute('d') !== d) path.setAttribute('d', d);
+    existing.delete(spec.id);
+    edge.classList.toggle('live', !!spec.active);
+    edge.classList.toggle('traversed', !!spec.traversed);
+    edge.classList.toggle('back', !!spec.backEdge);
+    edge.classList.toggle('entry', spec.kind === 'entry');
+    const geom = api ? api.stateEdgeGeometry(fromRect, toRect, { backEdge: spec.backEdge, selfLoop: spec.selfLoop, direction: CV.direction }) : { d: cvEdgePath(fromRect, toRect), lx: 0, ly: 0 };
+    for (const path of edge.children) if (path.getAttribute('d') !== geom.d) path.setAttribute('d', geom.d);
+    if (spec.event) labelSpecs.push({ id: spec.id, event: spec.event, lx: geom.lx, ly: geom.ly, live: !!spec.active, traversed: !!spec.traversed });
   }
   for (const edge of existing.values()) edge.remove();
+
+  let labelsEl = world.querySelector(':scope>.sm-edge-labels');
+  if (!labelsEl && typeof document.createElement === 'function') {
+    labelsEl = document.createElement('div');
+    labelsEl.className = 'sm-edge-labels';
+    labelsEl.setAttribute('aria-hidden', 'true');
+    svg.after(labelsEl);
+  }
+  if (labelsEl) {
+    const labelsHtml = labelSpecs.map(l => `<span class="sm-edge-pill${l.live ? ' live' : l.traversed ? ' traversed' : ''}" style="left:${Math.round(l.lx)}px;top:${Math.round(l.ly)}px">${esc(l.event)}</span>`).join('');
+    if ((labelsEl.dataset ||= {}).html !== labelsHtml) { labelsEl.innerHTML = labelsHtml; labelsEl.dataset.html = labelsHtml; }
+  }
 }
 // 卡片展开 / 收起 / 内容变化时高度会变，箭头端点跟着变：用 ResizeObserver 合并到下一帧重画
-// 只标真实执行叶；父模块从条目汇总，不再重复绕光。离场卡也清理，避免 done 后留下残光。
+// 只标真实执行节点（当前状态机状态或真实执行叶）；父卡不重复绕光。离场卡也清理，避免 done 后留下残光。
 function cvExecutionBeams() {
   const active = new Set();
   if (!RM.matches && !document.hidden && !S.hostHidden) {
-    for (const node of CV.nodes.values()) {
-      const owner = node.ownerId ? S.sessions.get(node.ownerId) : node;
-      if (owner?.status !== 'running' || isDormant(owner) || !(node.items || []).some(it => it.status === 'doing')) continue;
-      if ([...CV.nodes.values()].some(child => !child.ownerId && child.parentId === owner.id && ['running', 'planning'].includes(child.status))) continue;
+    const allNodes = [...CV.nodes.values()];
+    for (const node of allNodes) {
+      const owner = node.ownerId ? (S.sessions.get(node.ownerId) || node.session) : node;
+      if (owner?.status !== 'running' || isDormant(owner)) continue;
+      if (allNodes.some(child => !child.ownerId && child.parentId === owner.id && ['running', 'planning'].includes(child.status))) continue;
+      if (node.nodeType === 'state') {
+        if (node.isCurrent) active.add(node.id);
+        continue;
+      }
+      if (!(node.items || []).some(it => it.status === 'doing')) continue;
       if (node.ownerId && node.focusLeaf) active.add(node.id);
-      else if (!node.ownerId && ![...CV.nodes.values()].some(n => n.ownerId === node.id && n.focusLeaf && n.items.some(it => it.status === 'doing'))) active.add(node.id);
+      else if (!node.ownerId && !allNodes.some(n => n.ownerId === node.id && ((n.nodeType === 'state' && n.isCurrent) || (n.focusLeaf && (n.items || []).some(it => it.status === 'doing'))))) active.add(node.id);
     }
   }
   for (const el of document.querySelectorAll('.cv-world>.cv-card')) {
@@ -4779,46 +4950,25 @@ function cvDetailHtml() {
   if (!CV.detail) return '';
   const node = CV.nodes.get(CV.detail.id) || S.sessions.get(CV.detail.id);
   if (!node) return '';
-  const all = [...new Map((node.allItems || node.items || []).map(it => [it.id, it])).values()];
+  const owner = node.ownerId ? (S.sessions.get(node.ownerId) || node.session) : node;
+  const sm = node.stateMachine || owner?.stateMachine || (SM_API() && owner ? SM_API().ensureSessionStateMachine(owner) : null);
+  const rawItems = node.nodeType === 'state' ? (node.items || []) : (node.allItems || node.items || owner?.items || []);
+  const all = [...new Map(rawItems.map(it => [it.id, it])).values()];
   const items = all.filter(it => CV.detailFilter === 'all' || (CV.detailFilter === 'current' ? it.status === 'doing' || it.status === 'blocked' : !!it.result));
   const resultLabel = { passed: '通过', failed: '失败', unknown: '未知', unverified: '未验证' };
   const children = CV.detail.children ? visible().filter(s => s.parentId === node.id).sort((a, b) => a.createdAt - b.createdAt) : [];
-  return `<aside class="cv-detail" aria-label="流程详情"><header><h2>${esc(node.title)}</h2><button class="ib" data-cv="detail-close" aria-label="关闭详情">${IC.x || '×'}</button></header>
+  const historyRows = (sm?.history || []).slice(-16).reverse();
+  const titleText = node.nodeType === 'state' ? `${owner?.title ? `${owner.title} · ` : ''}${node.title}` : node.title;
+  return `<aside class="cv-detail" aria-label="流程详情"><header><h2>${esc(titleText)}</h2><button class="ib" data-cv="detail-close" aria-label="关闭详情">${IC.x || '×'}</button></header>
     ${CV.detail.children ? '' : `<div class="cv-result-summary">${cvResultSummary(all)}<br>完成步骤与验证结果分别统计；未填写结果的步骤不计为通过。</div><div class="cv-detail-tools">${[['all','全部'],['current','当前'],['result','结果']].map(([key,label]) => `<button data-cv="detail-filter" data-filter="${key}" aria-pressed="${CV.detailFilter === key}">${label}</button>`).join('')}</div>`}
-    <div class="cv-detail-body">${children.length ? children.map(s => `<div class="cv-detail-item"><button class="cleanup-title" data-cv="details" data-owner-id="${esc(s.id)}">${esc(s.title)}</button><p>${esc(STATUS[s.status] || s.status)} · ${esc(firstLine(s.statusNote || (s.items || []).find(it => it.status === 'doing')?.text || ''))}</p></div>`).join('') : `${node.statusNote ? `<div class="cv-detail-item"><b>${esc(STATUS[node.status] || node.status)}</b><pre>${esc(node.statusNote)}</pre></div>` : ''}${items.map(it => `<details class="cv-detail-item" data-item-id="${esc(it.id)}"${it.status === 'doing' || it.status === 'blocked' ? ' open' : ''}><summary>${esc(it.text)}<span class="cv-result ${esc(it.status === 'skipped' ? 'unverified' : it.result || '')}">${esc(it.status === 'skipped' ? '已跳过' : resultLabel[it.result] || ({done:'已完成',skipped:'已跳过',doing:'进行中',blocked:'等依赖',todo:'待执行'})[it.status] || it.status)}</span></summary>${it.note ? `<p>记录</p><pre>${esc(it.note)}</pre>` : ''}${it.evidence ? `<p>证据</p><pre>${esc(it.evidence)}</pre>` : ''}${it.resultHistory?.length ? `<details class="cv-result-history"><summary>结果记录 ${it.resultHistory.length}</summary>${it.resultHistory.map(report => `<section><p>${esc(new Date(report.at).toLocaleString())} · ${esc(resultLabel[report.result] || report.result)}</p>${report.note ? `<pre>${esc(report.note)}</pre>` : ''}${report.evidence ? `<pre>${esc(report.evidence)}</pre>` : ''}</section>`).join('')}</details>` : ''}${!it.note && !it.evidence && !it.resultHistory?.length ? '<p class="t4">暂无补充记录。</p>' : ''}</details>`).join('')}${!items.length ? '<p class="t4">此筛选下没有步骤。</p>' : ''}`}</div></aside>`;
-}
-// 临时展开只改变侧栏内部浮层；不改持久偏好、画布矩形或镜头。
-function cvSetRailPeek(open, fromPinned = false) {
-  const side = document.querySelector('.scr-side'), inner = side?.querySelector?.('.scr-side-inner');
-  const compact = CV.railCompact || innerWidth <= CV_RAIL_FORCE, desired = !!open && compact;
-  if (!fromPinned && !RM.matches && compact && desired === !!CV.railPeek &&
-      (CV.railAnimation || side?.hasAttribute?.('data-peek') === desired)) return;
-  const wasOpen = fromPinned || side?.hasAttribute?.('data-peek');
-  const moving = CV.railAnimation;
-  const from = moving && inner ? getComputedStyle(inner).clipPath : open ? 'inset(0 calc(100% - 4.4em) 0 0)' : 'inset(0 0 0 0)';
-  CV.railAnimation = null; moving?.cancel();
-  CV.railPeek = desired;
-  const animate = !RM.matches && !!inner?.animate && (CV.railCompact || innerWidth <= CV_RAIL_FORCE) && (CV.railPeek || wasOpen);
-  CV.railClosing = animate && !CV.railPeek;
-  side?.toggleAttribute('data-peek', CV.railPeek || CV.railClosing);
-  document.querySelector('[data-cv="rail"]')?.setAttribute('aria-expanded', String(CV.railPeek || !(CV.railCompact || innerWidth <= CV_RAIL_FORCE)));
-  if (!animate) return;
-  const animation = inner.animate([{ clipPath: from === 'none' ? 'inset(0 0 0 0)' : from },
-    { clipPath: CV.railPeek ? 'inset(0 0 0 0)' : 'inset(0 calc(100% - 4.4em) 0 0)' }], { duration: 180, easing: EASE_OUT });
-  CV.railAnimation = animation;
-  animation.finished.then(() => {
-    if (CV.railAnimation !== animation) return;
-    CV.railAnimation = null; CV.railClosing = false;
-    side.toggleAttribute('data-peek', CV.railPeek);
-    schedule();
-  }, () => {});
+    <div class="cv-detail-body">${children.length ? children.map(s => `<div class="cv-detail-item"><button class="cleanup-title" data-cv="details" data-owner-id="${esc(s.id)}">${esc(s.title)}</button><p>${esc(STATUS[s.status] || s.status)} · ${esc(firstLine(s.statusNote || (s.items || []).find(it => it.status === 'doing')?.text || ''))}</p></div>`).join('') : `${owner?.statusNote && node.nodeType !== 'state' ? `<div class="cv-detail-item"><b>${esc(STATUS[owner.status] || owner.status)}</b><pre>${esc(owner.statusNote)}</pre></div>` : ''}${items.map(it => `<details class="cv-detail-item" data-item-id="${esc(it.id)}"${it.status === 'doing' || it.status === 'blocked' ? ' open' : ''}><summary>${esc(it.text)}<span class="cv-result ${esc(it.status === 'skipped' ? 'unverified' : it.result || '')}">${esc(it.status === 'skipped' ? '已跳过' : resultLabel[it.result] || ({done:'已完成',skipped:'已跳过',doing:'进行中',blocked:'等依赖',todo:'待执行'})[it.status] || it.status)}</span></summary>${it.note ? `<p>记录</p><pre>${esc(it.note)}</pre>` : ''}${it.evidence ? `<p>证据</p><pre>${esc(it.evidence)}</pre>` : ''}${it.resultHistory?.length ? `<details class="cv-result-history"><summary>结果记录 ${it.resultHistory.length}</summary>${it.resultHistory.map(report => `<section><p>${esc(new Date(report.at).toLocaleString())} · ${esc(resultLabel[report.result] || report.result)}</p>${report.note ? `<pre>${esc(report.note)}</pre>` : ''}${report.evidence ? `<pre>${esc(report.evidence)}</pre>` : ''}</section>`).join('')}</details>` : ''}${!it.note && !it.evidence && !it.resultHistory?.length ? '<p class="t4">暂无补充记录。</p>' : ''}</details>`).join('')}${!items.length ? `<p class="t4">${tr('无匹配步骤。')}</p>` : ''}`}${historyRows.length ? `<section class="sm-history"><h3>${tr('迁移时间线')}</h3><ul>${historyRows.map(h => `<li><time class="num">${new Date(h.at).toTimeString().slice(0, 8)}</time><code>${esc(h.event)}</code><span>${esc(h.from)} → ${esc(h.to)}${h.note ? ` · ${esc(h.note)}` : ''}</span></li>`).join('')}</ul></section>` : ''}</div></aside>`;
 }
 function startScreen() {
   const html = document.documentElement;
   html.dataset.scr = '';
   cvLoad();
   document.addEventListener('visibilitychange', () => { cvEdges(); cvExecutionBeams(); if (!document.hidden) cvNewContent(new Set(), false); });
-  RM.addEventListener?.('change', () => { cvExecutionBeams(); cvSetRailPeek(CV.railPeek); });
+  RM.addEventListener?.('change', () => { cvExecutionBeams(); });
   let hideT = 0;
   const wake = () => { html.classList.remove('nocur'); clearTimeout(hideT); hideT = setTimeout(() => html.classList.add('nocur'), 3000); };
   document.addEventListener('mousemove', wake);
@@ -4826,30 +4976,12 @@ function startScreen() {
   const touch = () => { CV.userAt = Date.now(); };
   // 手动看画布只是暂停跟随，停手后自动接上；只有点开关才会真正关掉。
   const stopFollow = () => { cvPauseFollow(); schedule(); };
-  document.addEventListener('pointerover', e => {
-    const side = e.target.closest?.('.scr-side');
-    if (e.pointerType !== 'touch' && side && e.relatedTarget?.closest?.('.scr-side') !== side) { CV.railDismissed = false; cvSetRailPeek(true); }
-  });
-  document.addEventListener('pointerout', e => {
-    const side = e.target.closest?.('.scr-side');
-    if (side && e.relatedTarget?.closest?.('.scr-side') !== side) {
-      CV.railDismissed = false;
-      if (!document.activeElement?.matches?.('.scr-side :focus-visible')) cvSetRailPeek(false);
-    }
-  });
-  document.addEventListener('focusin', e => {
-    if (!CV.railDismissed && e.target.closest?.('.scr-side') && e.target.matches?.(':focus-visible')) cvSetRailPeek(true);
-  });
-  document.addEventListener('focusout', e => {
-    const side = e.target.closest?.('.scr-side');
-    if (side && e.relatedTarget?.closest?.('.scr-side') !== side) { CV.railDismissed = false; if (!side.matches(':hover')) cvSetRailPeek(false); }
-  });
-  document.addEventListener('scroll', e => { if (e.target.closest?.('.cv-detail')) stopFollow(); }, true);
+  document.addEventListener('scroll', e => { if (e.target.closest?.('.cv-detail, .cv-pop-list')) stopFollow(); }, true);
   const interruptCamera = () => { const world = document.querySelector('.cv-world'); if (CV.anim && world) { const m = new DOMMatrixReadOnly(getComputedStyle(world).transform); CV.view = { x: m.m41 + (CV.sx || 0), y: m.m42 + (CV.sy || 0), z: m.a }; cvApply(false); } };
   const zoomBy = f => { if (!CV.view) return; touch(); stopFollow(); interruptCamera(); const a = cvViewport(); CV.view = cvZoomAt(CV.view, a.x + a.w / 2, a.y + a.h / 2, f); cvApply(true); cvSave(); };
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape') {
-      if (CV.railPeek) { CV.railDismissed = true; cvSetRailPeek(false); document.querySelector('[data-cv="rail"]')?.focus(); }
+      if (CV.tasksOpen || CV.archivedOpen) { CV.tasksOpen = false; CV.archivedOpen = false; schedule(); }
       else if (CV.more) { cvCloseMore(); requestAnimationFrame(() => document.querySelector('[data-cv="more"]')?.focus()); }
       else if (CV.mapDrag) end();
       else if (CV.detail) { CV.detail = null; cvPauseFollow(); schedule(); }
@@ -4869,22 +5001,29 @@ function startScreen() {
     if (e.target.closest?.('input,textarea,select,[contenteditable=true]')) return;
     if (CV.more && ['0', 'f', 'F', '+', '=', '-'].includes(e.key)) cvCloseMore();
     if (e.key === '0' || e.key === 'f' || e.key === 'F') { touch(); cvFitCurrent(false); }
+    else if (e.key === 't' || e.key === 'T') {
+      e.preventDefault(); touch();
+      CV.archivedOpen = false; CV.tasksOpen = !CV.tasksOpen;
+      schedule();
+    }
     else if (e.key === '[' || e.key === ']') {
-      // 键盘切换任务：顺序与左侧导航一致，首尾相接，镜头瞬时到位。
-      const ids = [...document.querySelectorAll('.cv-rail-task')].map(el => el.dataset.ownerId);
+      // 键盘切换根会话：首尾相接，镜头瞬时到位，无需常驻侧栏 DOM。
+      const ids = visible().filter(s => !isChild(s) && (!isEnded(s) || branchActive(s))).map(s => s.id);
       if (!ids.length) return;
       e.preventDefault(); touch(); stopFollow();
-      const at = ids.indexOf(document.querySelector('.cv-rail-task[aria-pressed="true"]')?.dataset.ownerId);
+      const at = ids.indexOf(CV.focusSid);
       const next = at < 0 ? (e.key === ']' ? 0 : ids.length - 1) : (at + (e.key === ']' ? 1 : ids.length - 1)) % ids.length;
       cvFocusRoot(ids[next], false);
     }
     else if (e.key === '+' || e.key === '=') zoomBy(1.25);
     else if (e.key === '-') zoomBy(0.8);
   });
-  // 拖动：按在卡片上拖 = 移动这张卡；按在空白处（或中键）拖 = 平移画布。移动不到 4px 当点击，卡片照常展开 / 收起
+  // 拖动：按在卡片上拖 = 移动这张卡；按在空白处（或中键）拖 = 平移画布。移动不到 4px 当点击
   let g = null, suppress = false;
   document.addEventListener('pointerdown', e => {
-    if (CV.railPeek && !e.target.closest?.('.scr-side')) cvSetRailPeek(false);
+    if ((CV.tasksOpen || CV.archivedOpen) && !e.target.closest?.('.cv-pop, .cv-task-pill, .cv-archive-pill')) {
+      CV.tasksOpen = false; CV.archivedOpen = false; schedule();
+    }
     const map = e.target.closest?.('.cv-minimap');
     if (map && e.button === 0 && CV.view && CV.mapBounds) {
       e.preventDefault(); touch(); stopFollow(); interruptCamera();
@@ -4899,12 +5038,12 @@ function startScreen() {
       try { document.documentElement.setPointerCapture(e.pointerId); } catch { /* 指针已经抬起 */ }
       cvApply(false); cvSave(); return;
     }
-    if ((e.button !== 0 && e.button !== 1) || e.target.closest?.('.scr-h, .cv-hud, .scr-side, .scr-idle, .cv-history, .cv-scope, .s-items, .cv-mod-list, .cv-detail')) return;
+    if ((e.button !== 0 && e.button !== 1) || e.target.closest?.('.scr-h, .cv-hud, .cv-pop, .cv-recall-pill, .scr-idle, .cv-history, .cv-detail')) return;
     interruptCamera();
     touch();
     CV.interacting = true;
     const card = e.target.closest?.('.cv-card'), id = card?.dataset.cvid, p = id && CV.pos.get(id);
-    if (card) { CV.zi.set(id, ++CV.zTop); card.style.zIndex = CV.zTop; } // 按下的卡片置顶：展开时不被下面的邻卡压住
+    if (card) { CV.zi.set(id, ++CV.zTop); card.style.zIndex = CV.zTop; }
     g = { id, card, sx: e.clientX, sy: e.clientY, p: p && { ...p }, v: CV.view && { ...CV.view }, moved: false, pid: e.pointerId, pan: !card || e.button === 1 };
   });
   document.addEventListener('pointermove', e => {
@@ -4957,7 +5096,7 @@ function startScreen() {
   addEventListener('blur', end);
   document.addEventListener('click', e => { if (suppress) { e.stopPropagation(); e.preventDefault(); } }, true);
   document.addEventListener('wheel', e => {
-    if (e.target.closest?.('.scr-h, .cv-hud, .scr-side, .cv-history, .cv-scope, .cv-mod-list, .s-items, .cv-detail')) return;
+    if (e.target.closest?.('.scr-h, .cv-hud, .cv-pop, .cv-history, .cv-detail')) return;
     e.preventDefault();
     if (!CV.view) return;
     touch();
@@ -4967,14 +5106,31 @@ function startScreen() {
     cvApply(false);
     cvSave();
   }, { passive: false });
-  document.addEventListener('dblclick', e => { if (!e.target.closest?.('.cv-card, .scr-h, .cv-hud, .scr-side, .scr-idle, .cv-history, .cv-detail')) { touch(); cvFitCurrent(true); } });
+  document.addEventListener('dblclick', e => { if (!e.target.closest?.('.cv-card, .scr-h, .cv-hud, .cv-pop, .scr-idle, .cv-history, .cv-detail')) { touch(); cvFitCurrent(true); } });
   document.addEventListener('click', e => {
     const b = e.target.closest?.('[data-cv]');
     if (CV.more && (!e.target.closest?.('.cv-tools') || ['fit', 'follow', 'in', 'out', 'reset-zoom', 'overview', 'direction', 'arrange'].includes(b?.dataset.cv))) cvCloseMore();
     if (!b) return;
     touch();
     if (b.dataset.cv === 'fit') cvFitCurrent(e.detail !== 0);
-    else if (b.dataset.cv === 'root') { stopFollow(); cvFocusRoot(b.dataset.ownerId, e.detail !== 0); }
+    else if (b.dataset.cv === 'root') { stopFollow(); CV.tasksOpen = false; cvFocusRoot(b.dataset.ownerId, e.detail !== 0); }
+    else if (b.dataset.cv === 'tasks-toggle') { CV.archivedOpen = false; CV.tasksOpen = !CV.tasksOpen; schedule(); }
+    else if (b.dataset.cv === 'archive-toggle') { CV.tasksOpen = false; CV.archivedOpen = !CV.archivedOpen; schedule(); }
+    else if (b.dataset.cv === 'recall') {
+      const sid = b.dataset.ownerId;
+      archiveTree(sid, false).then(() => {
+        CV.archivedOpen = false;
+        CV.focusSid = sid; CV.overview = false;
+        CV.recallBanner = { id: sid, title: S.sessions.get(sid)?.title || sid, reason: 'manual', at: Date.now() };
+        cvRequestFocus(); schedule();
+      }).catch(() => {});
+    }
+    else if (b.dataset.cv === 'recall-focus') {
+      const sid = b.dataset.ownerId;
+      CV.recallBanner = null;
+      cvFocusRoot(sid, true);
+    }
+    else if (b.dataset.cv === 'recall-dismiss') { CV.recallBanner = null; schedule(); }
     else if (b.dataset.cv === 'overview') { CV.overview = !CV.overview; CV.pendingReveal.clear(); clearTimeout(CV.revealT); CV.revealT = 0; CV.needsFocus = false; cvFitView(true); schedule(); }
     else if (b.dataset.cv === 'direction') { CV.direction = CV.direction === 'vertical' ? 'horizontal' : 'vertical'; cvArrange(); cvSave(); schedule(); }
     else if (b.dataset.cv === 'follow') {
@@ -4998,12 +5154,6 @@ function startScreen() {
     else if (b.dataset.cv === 'reset-zoom') zoomBy(1 / (CV.view?.z || 1));
     else if (b.dataset.cv === 'minimap') { CV.minimap = !CV.minimap; cvSave(); schedule(); }
     else if (b.dataset.cv === 'edge-flow') { CV.edgeFlow = !CV.edgeFlow; cvEdges(); cvSave(); schedule(); }
-    else if (b.dataset.cv === 'rail') {
-      if (innerWidth <= CV_RAIL_FORCE) { CV.railDismissed = !!CV.railPeek; cvSetRailPeek(!CV.railPeek); return; }
-      // 导航变宽变窄会改变可用视口；跟随中就把当前流程重新放回视野中间。
-      CV.railCompact = !CV.railCompact; CV.railDismissed = CV.railCompact; cvSetRailPeek(false, CV.railCompact); cvSave(); schedule();
-      requestAnimationFrame(() => { if (cvFollowing()) cvFitView(e.detail !== 0); document.querySelector('[data-cv="rail"]')?.focus(); });
-    }
     else if (b.dataset.cv === 'more') { if (CV.more) cvCloseMore(); else { CV.more = true; schedule(); } }
     else if (b.dataset.cv === 'arrange') cvArrange();
     else if (b.dataset.cv === 'history') { CV.history = !CV.history; CV.cleanup = false; schedule(); }
@@ -5012,19 +5162,6 @@ function startScreen() {
     else if (b.dataset.cv === 'history-item') {
       const id = b.dataset.ownerId;
       if (CV.historyOpen.has(id)) CV.historyOpen.delete(id); else CV.historyOpen.add(id);
-      schedule();
-    }
-    else if (b.dataset.cv === 'scope') {
-      const id = b.dataset.ownerId, part = b.dataset.part;
-      if (CV.moduleLists.get(id) === part) CV.moduleLists.delete(id); else CV.moduleLists.set(id, part);
-      cvRequestFocus();
-      schedule();
-    }
-    else if (b.dataset.cv === 'module' || b.dataset.cv === 'module-all') {
-      if (b.dataset.cv === 'module') { cvOpenDetails(b.dataset.moduleId); return; }
-      const open = CV.allModules, id = b.dataset.moduleId;
-      if (open.has(id)) open.delete(id); else open.add(id);
-      cvRequestFocus();
       schedule();
     }
     else if (b.dataset.cv === 'wait') {
@@ -5050,25 +5187,28 @@ function startScreen() {
   // 窗口尺寸变了：跟随中就按新的可用区重新对准当前流程，不留半张卡在面板外。
   addEventListener('resize', () => { schedule(); if (cvFollowing() && !CV.overview) requestAnimationFrame(() => cvFitView(false)); });
 }
-function cvModuleCard(node) {
-  const open = CV.openModules.has(node.id), all = CV.allModules.has(node.id);
-  const explicitFailed = node.allItems.some(it => it.result === 'failed'), explicitUnknown = node.allItems.some(it => it.result === 'unknown');
-  const tone = explicitFailed ? 'bad' : explicitUnknown || node.status === 'blocked' ? 'wait' : node.status === 'done' ? 'ok' : node.status === 'running' ? 'run' : 'dead';
-  const label = { blocked: '等依赖', done: '已完成', running: '进行中', planning: '待继续' }[node.status];
+function cvStateNodeCard(node) {
+  const owner = S.sessions.get(node.ownerId) || node.session || {};
+  const kind = node.kind || 'normal';
+  const waiting = node.isCurrent && isWaiting(owner);
+  const bad = kind === 'error' && node.isCurrent || (owner.status === 'failed' && node.isCurrent) || (node.items || []).some(it => it.result === 'failed');
+  const ok = (kind === 'terminal' && node.isVisited) || (node.isVisited && !node.isCurrent);
+  const tone = bad ? 'bad' : waiting ? 'wait' : ok ? 'ok' : node.isCurrent ? 'run' : 'dead';
+  const kindLabel = tr({ initial: '起点', terminal: '终态', error: '异常', waiting: '等待', blocked: '受阻', active: '阶段' }[kind] || '阶段');
   const p = CV.pos.get(node.id), style = p ? `left:${p.x}px;top:${p.y}px;z-index:${CV.zi.get(node.id) || 1}` : 'left:0;top:0;visibility:hidden';
-  const current = node.allItems.find(it => it.status === 'doing') || node.allItems.find(it => it.status === 'blocked') || node.items.find(it => it.status === 'todo');
-  let from = 0, to = node.items.length;
-  if (!all && node.items.length > 8) {
-    const pending = node.items.findIndex(it => !['done', 'skipped'].includes(it.status));
-    const direct = node.items.indexOf(current), at = direct >= 0 ? direct : pending >= 0 ? pending : node.items.length - 1;
-    from = Math.max(0, at - 1); to = Math.min(node.items.length, at + 5);
-  }
-  const fold = text => `<li class="cv-mod-fold"><button data-cv="module-all" data-module-id="${esc(node.id)}">${text}</button></li>`;
-  return `<article class="cv-card ${tone} cv-module${node.focusLeaf ? '' : ' ancestor'}${CV.drag === node.id ? ' drag' : ''}" data-key="cv-${esc(node.id)}" data-cvid="${esc(node.id)}" data-tip="${esc(node.modulePath)}&#10;拖动调整位置 · 点击标题查看模块详情" data-enter="fade" data-exit="fade" style="${style}">
-    <button class="cv-mod-head" data-cv="module" data-module-id="${esc(node.id)}" aria-expanded="${CV.detail?.id === node.id}" data-tip="${esc(node.modulePath)}&#10;拖动调整位置 · 点击查看模块详情"><i class="cv-mod-dot"></i><span class="cv-mod-copy"><span class="cv-mod-name">${esc(node.title)}</span><span class="cv-mod-meta">${label} · ${esc(node.modulePath)}</span></span><span class="cv-mod-count">${node.done}/${node.total}</span></button>
-    ${node.allItems.some(it => it.result) ? `<div class="cv-result-summary">${cvResultSummary(node.allItems)}</div>` : ''}
-    ${!open && current ? `<div class="cv-mod-current" data-tip="${esc(current.group ? `${current.group} · ${current.text}` : current.text)}"><span class="step-dot" aria-hidden="true">●</span><span class="step-text">${current.status === 'doing' ? '' : `<small>${current.status === 'blocked' ? '等待依赖' : '下一步'}</small>`}${esc(current.text)}</span></div>` : ''}
-    ${open ? `<ul class="cv-mod-list">${from ? fold(`前面 ${from} 项`) : ''}${node.items.slice(from, to).map(it => `<li class="cv-mod-item ${it.status}"><span>${({ done: '✓', skipped: '−', doing: '●', blocked: '!', todo: '·' })[it.status]}</span><span>${esc(it.text)}</span></li>`).join('')}${to < node.items.length ? fold(`后面还有 ${node.items.length - to} 项`) : ''}${all && node.items.length > 8 ? fold('收起清单') : ''}${!node.items.length ? '<li class="cv-mod-fold">子流程展开在右侧</li>' : ''}</ul>` : ''}
+  const items = node.items || [];
+  const doneCount = items.filter(it => it.status === 'done' || it.status === 'skipped').length;
+  const step = items.find(it => it.status === 'doing') || items.find(it => it.status === 'blocked') || items.find(it => it.status === 'todo') || items[items.length - 1];
+  const stepText = step && step.text !== node.title ? step.text : (step?.note || node.state?.note || node.state?.description || '');
+  const stateCls = `${node.isCurrent ? ' current' : node.isVisited ? ' visited' : ' future'}${kind === 'terminal' ? ' terminal' : kind === 'error' ? ' error' : ''}`;
+  return `<article class="cv-card ${tone} sm-node${stateCls}${CV.drag === node.id ? ' drag' : ''}" data-key="cv-${esc(node.id)}" data-cvid="${esc(node.id)}" data-state-id="${esc(node.stateId || '')}" data-tip="${esc(node.title)}&#10;${tr('点击查看状态步骤与迁移历史')}" data-enter="fade" data-exit="fade" style="${style}">
+    <button class="sm-node-head" data-cv="details" data-owner-id="${esc(node.id)}" aria-expanded="${CV.detail?.id === node.id}">
+      <span class="sm-kind">${esc(kindLabel)}</span>
+      ${items.length ? `<span class="sm-node-count num">${doneCount}/${items.length}</span>` : ''}
+    </button>
+    <div class="sm-node-label">${esc(node.title)}</div>
+    ${stepText ? `<div class="sm-node-step">${esc(stepText)}</div>` : ''}
+    <div class="sm-node-id">${esc(node.stateId || '')}${node.isCurrent && owner.statusNote ? ` · ${esc(firstLine(owner.statusNote))}` : ''}</div>
   </article>`;
 }
 function cvCard(s, live) {
@@ -5077,60 +5217,95 @@ function cvCard(s, live) {
   const style = p ? `left:${p.x}px;top:${p.y}px;z-index:${CV.zi.get(s.id) || 1}` : 'left:0;top:0;visibility:hidden';
   const hiddenKids = visible().filter(k => k.parentId === s.id && !CV.nodes.has(k.id)).length;
   if (s.canvasContext) return `<article class="cv-card ok cv-parent-context" data-key="cv-${esc(s.id)}" data-cvid="${esc(s.id)}" style="${style}"><strong data-tip="${esc(s.title)}">${esc(s.title)}</strong><span>${parentContextNote(s)}</span>${hiddenKids ? `<div class="cv-child-summary"><button data-cv="children" data-owner-id="${esc(s.id)}">另有 ${hiddenKids} 个子任务 · 查看</button></div>` : ''}<button class="cleanup-archive" data-cv="archive" data-owner-id="${esc(s.id)}" ${ARCHIVE.busy.has(s.id) ? 'disabled' : ''}>${ARCHIVE.busy.has(s.id) ? '归档中…' : '归档整组'}</button></article>`;
-  const scope = cvModuleScope(s), selected = CV.moduleLists.get(s.id), shown = scope[selected] || [];
-  const scopeLabel = { before: '前面', after: '后面', other: '其他' };
+  const ag = agentOf(s.agent), prog = progress(s);
+  const sm = s.stateMachine || (SM_API() ? SM_API().ensureSessionStateMachine(s) : null);
   const childCount = visible().filter(k => k.parentId === s.id).length, shownChildren = [...CV.nodes.values()].filter(k => !k.ownerId && k.parentId === s.id).length;
   const childSummary = childCount > shownChildren ? `<div class="cv-child-summary"><button data-cv="children" data-owner-id="${esc(s.id)}">另有 ${childCount - shownChildren} 个子任务 · 查看</button></div>` : '';
-  const scopeHtml = scope.groups.length ? `<div class="cv-scope"><div class="cv-scope-tools">${['before', 'after', 'other'].filter(part => scope[part].length).map(part => `<button data-cv="scope" data-owner-id="${esc(s.id)}" data-part="${part}" aria-expanded="${selected === part}">${scopeLabel[part]} ${scope[part].length} 个流程</button>`).join('')}</div>${selected && shown.length ? `<ul class="cv-scope-list" aria-label="${scopeLabel[selected]}流程">${shown.map(g => { const done = g.items.filter(it => ['done', 'skipped'].includes(it.status)).length, blocked = g.items.filter(it => it.status === 'blocked').length; return `<li${blocked ? ' class="blocked"' : ''}><span data-tip="${esc(g.path)}">${esc(g.path)}</span><span>${done}/${g.items.length}${blocked ? ` · ${blocked}受阻` : ''}</span></li>`; }).join('')}</ul>` : ''}</div>` : '';
   const doing = (s.status === 'running' || s.status === 'planning') && !isDormant(s);
-  return `<article class="cv-card ${tone}${doing ? ' doing' : ''}${CV.drag === s.id ? ' drag' : ''}" data-key="cv-${esc(s.id)}" data-cvid="${esc(s.id)}" data-tip="${esc(s.title)}&#10;拖动调整位置 · 点击标题展开步骤" data-enter="fade" data-exit="fade" style="${style}">
+  const stLabel = isDormant(s) ? tr('可能掉线了') : (STATUS[s.status] || s.status);
+  return `<article class="cv-card ${tone} sm-root${doing ? ' doing' : ''}${CV.drag === s.id ? ' drag' : ''}" data-key="cv-${esc(s.id)}" data-cvid="${esc(s.id)}" data-tip="${esc(s.title)}&#10;拖动调整位置 · 点击标题展开步骤" data-enter="fade" data-exit="fade" style="${style}">
     ${tone === 'wait' ? '<i class="cv-glow" aria-hidden="true"></i>' : ''}
-    ${sessionRow(s, live)}
-      ${scopeHtml}${childSummary}
+    <div class="sm-root-top">
+      <span class="tile" style="background:${ag.color}">${esc(ag.mark)}</span>
+      ${sicon(isDormant(s) ? 'dormant' : s.status, stLabel)}
+      <span class="t2">${esc(stLabel)}</span>
+      ${sm ? `<span class="sm-badge${sm.source === 'explicit' ? ' explicit' : ''}">${tr(sm.source === 'explicit' ? '状态机契约' : '线性退化')}</span>` : ''}
+    </div>
+    <button class="sm-root-title" data-cv="details" data-owner-id="${esc(s.id)}">${esc(s.title)}</button>
+    <div class="sm-root-foot num">
+      <span>${prog.done}/${prog.total} ${tr('步')}</span>
+      <span data-clock="short" data-sid="${esc(s.id)}">${short(elapsed(s))}</span>
+      <span class="sm-act">
+        <button data-cv="details" data-owner-id="${esc(s.id)}">${tr('详情')}</button>
+        <button data-cv="archive" data-owner-id="${esc(s.id)}" ${ARCHIVE.busy.has(s.id) ? 'disabled' : ''}>${tr('归档')}</button>
+      </span>
+    </div>
+    ${childSummary}
     ${(s.items || []).some(it => it.result) ? `<div class="cv-result-summary">${cvResultSummary(s.items)}</div>` : ''}
     ${isWaiting(s) ? `<p class="cv-q"><b>${waitingForUser(s) && s.waitSince ? `等了 <span data-clock="waitnow" data-sid="${esc(s.id)}">${short(now() - s.waitSince)}</span>` : waitingForUser(s) ? '在等你' : '等待依赖'}</b><span class="q">${esc(firstLine(s.statusNote || (waitingForUser(s) ? '它没写具体问题，回到对话看看。' : '依赖尚未就绪。')))}</span><button class="cleanup-title" data-cv="details" data-owner-id="${esc(s.id)}">查看详情</button></p>` : ''}
   </article>`;
 }
-// 导航行：圆环与状态文字共用一个颜色，橙色只表示有人在等，不再让完成度 100% 的环看起来像告警却没有说明。
-function cvRailTask(s, selected) {
-  const p = progress(s), percent = p.total ? Math.round(p.done / p.total * 100) : 0;
-  const kid = !waitingForUser(s) && sessionBranch(s).find(k => k !== s && waitingForUser(k));
-  const [tone, label] = waitingForUser(s) ? ['wait', s.waitSince ? `等了 <span data-clock="waitnow" data-sid="${esc(s.id)}">${short(now() - s.waitSince)}</span>` : '在等你']
-    : kid ? ['wait', '子任务在等你']
-    : s.status === 'failed' ? ['bad', STATUS.failed]
-    : s.status === 'blocked' ? ['dep', STATUS.blocked]
-    : s.status === 'paused' ? ['idle', STATUS.paused]
-    : isDormant(s) ? ['idle', '可能掉线了']
-    : isEnded(s) ? ['idle', '已结束，子任务未收尾']
-    : ['run', STATUS[s.status] || s.status];
-  const step = waitingForUser(s) || s.status === 'blocked' ? firstLine(s.statusNote || '') : kid ? firstLine(kid.statusNote || kid.title) : (s.items || []).find(it => it.status === 'doing')?.text || '';
-  // 和面板列表同一种行：细环、单行标题、右侧计数；第二行灰字，只有需要人看的状态才上色。
-  return `<button class="cv-rail-task ${tone}" data-cv="root" data-owner-id="${esc(s.id)}" aria-pressed="${selected}" data-tip="${esc(s.title)} · ${percent}%${step ? `&#10;${esc(step)}` : ''}" aria-label="${esc(s.title)}，${percent}%">
-    <svg class="cv-ring" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8"/><circle class="fg" cx="10" cy="10" r="8" pathLength="100" stroke-dasharray="${percent} 100"/></svg>
-    <span class="cv-rail-copy"><span class="cv-rail-line"><span class="cv-rail-label">${esc(s.title)}</span><span class="cv-rail-count num">${p.done}/${p.total}</span></span>
-      <span class="cv-rail-meta">${tone === 'run' ? '' : `<em>${label}</em>`}${step ? `<span>${esc(step)}</span>` : ''}</span></span></button>`;
+function cvVerifyStateMachines(nodes) {
+  const api = SM_API();
+  if (!api) return;
+  const errors = [];
+  for (const n of nodes) {
+    if (n.nodeType !== 'session') continue;
+    for (const sm of [n.session?.stateMachine, n.stateMachine]) {
+      if (!sm) continue;
+      const check = api.inspectStateMachine(sm);
+      if (!check.ok) { errors.push(`${n.id}: ${check.issues.join('; ')}`); break; }
+    }
+  }
+  CV.sentinelError = errors[0] || '';
+  if (CV.sentinelError && typeof reload === 'function' && Date.now() - CV.resyncAt > 5000) {
+    CV.resyncAt = Date.now();
+    reload().catch?.(() => {});
+  }
+}
+function cvPopoverTasks(roots, focusedId) {
+  return `<section class="cv-pop cv-tasks-pop" role="dialog" aria-label="${tr('任务')}">
+    <header class="cv-pop-h"><b>${tr('任务')}</b><span class="num">${roots.length}</span><small>${tr('快捷键 [ / ] 切换，T 展开列表')}</small></header>
+    <div class="cv-pop-list">${roots.map(s => {
+      const p = progress(s), pct = p.total ? Math.round(p.done / p.total * 100) : 0;
+      const wait = waitingForUser(s), bad = s.status === 'failed';
+      const curState = s.stateMachine?.states?.find(st => st.id === s.stateMachine.current)?.label || '';
+      return `<button class="cv-pop-row${wait ? ' wait' : ''}" data-cv="root" data-owner-id="${esc(s.id)}" aria-pressed="${s.id === focusedId}">
+        <svg class="cv-ring${wait ? ' wait' : bad ? ' bad' : ''}" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8"/><circle class="fg" cx="10" cy="10" r="8" pathLength="100" stroke-dasharray="${pct} 100"/></svg>
+        <span class="cv-pop-copy"><span class="cv-pop-title">${esc(s.title)}</span><span class="cv-pop-meta">${wait ? `<em>${tr('等你')}</em>` : ''}<span>${esc(STATUS[s.status] || s.status)}</span>${curState ? `<span>· ${esc(curState)}</span>` : ''}<span class="num">${p.done}/${p.total}</span></span></span>
+      </button>`;
+    }).join('')}</div>
+  </section>`;
+}
+function cvPopoverArchived(archivedRoots) {
+  return `<section class="cv-pop cv-archived-pop" role="dialog" aria-label="${tr('已归档')}">
+    <header class="cv-pop-h"><b>${tr('已归档')}</b><span class="num">${archivedRoots.length}</span><small>${tr('短周期自动归档已开启（3m / 15m）')}</small></header>
+    <div class="cv-pop-list">${archivedRoots.length ? archivedRoots.map(s => {
+      const p = progress(s);
+      return `<div class="cv-pop-row">
+        ${sicon(s.status, STATUS[s.status] || s.status)}
+        <span class="cv-pop-copy"><span class="cv-pop-title">${esc(s.title)}</span><span class="cv-pop-meta"><span>${esc(STATUS[s.status] || s.status)}</span><span class="num">${p.done}/${p.total}</span><span class="num">${short(now() - (s.updatedAt || s.createdAt || now()))}</span></span></span>
+        <button class="cv-recall-btn" data-cv="recall" data-owner-id="${esc(s.id)}">${tr('召回')}</button>
+      </div>`;
+    }).join('') : `<p class="t4" style="padding:14px 12px;font-size:12px">${tr('暂无已归档会话。')}<br>${tr('有新进展或手动点召回即可自动恢复上屏。')}</p>`}</div>
+  </section>`;
 }
 function renderScreen() {
   const list = cvCards(), idle = !list.length;
-  const nodes = cvFlowNodes(list);
+  const graph = cvFlowGraph(list);
+  const nodes = graph.nodes;
+  CV.edges = graph.edges;
+  cvVerifyStateMachines(nodes);
   const fresh = new Set(nodes.filter(n => !CV.nodes.has(n.id)).map(n => n.id));
-  const topology = JSON.stringify(nodes.map(n => [n.id, n.parentId || '', !n.ownerId && isWaiting(n), !!n.canvasContext]).sort((a, b) => a[0].localeCompare(b[0])));
+  const topology = JSON.stringify(nodes.map(n => [n.id, n.parentId || '', n.ownerId || '', !!n.isCurrent, !n.ownerId && isWaiting(n), !!n.canvasContext]).sort((a, b) => a[0].localeCompare(b[0])));
   const nextNodes = new Map(nodes.map(n => [n.id, n]));
-  const focusTopology = JSON.stringify(nodes.filter(n => cvRootId(n, nextNodes) === CV.focusSid).map(n => [n.id, n.parentId || '', !n.ownerId && isWaiting(n), !!n.canvasContext]).sort((a, b) => a[0].localeCompare(b[0])));
-  // 拓扑刷新只更新投影；自动镜头由执行目标统一调度，不能在步骤交接空窗回到父卡。
+  const focusTopology = JSON.stringify(nodes.filter(n => cvRootId(n, nextNodes) === CV.focusSid).map(n => [n.id, n.parentId || '', n.ownerId || '', !!n.isCurrent, !n.ownerId && isWaiting(n), !!n.canvasContext]).sort((a, b) => a[0].localeCompare(b[0])));
   CV.topology = topology; CV.focusTopology = focusTopology;
   CV.nodes = nextNodes;
-  for (const node of nodes) {
-    const items = node.items || [];
-    const at = items.filter(it => it.status === 'doing').map(it => it.id).join(',') || items.find(it => !['done', 'skipped'].includes(it.status))?.id || '';
-    if (CV.moduleFocus?.get(node.id) !== at) {
-      if (node.ownerId) CV.allModules.delete(node.id);
-      else { S.open.delete(`all:${node.id}`); CV.moduleLists.delete(node.id); }
-    }
-    (CV.moduleFocus ||= new Map()).set(node.id, at);
-  }
+
   const cleanup = cleanupRoots();
   const roots = visible().filter(s => !isChild(s) && (!isEnded(s) || branchActive(s)));
+  const archivedRoots = [...S.sessions.values()].filter(s => s.archived && !s.parentId).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
   const overallItems = roots.flatMap(s => s.items || []);
   const overallDone = overallItems.filter(it => it.status === 'done' || it.status === 'skipped').length;
   const waits = visible().filter(waitingForUser);
@@ -5139,22 +5314,25 @@ function renderScreen() {
   const running = active.filter(s => !isChild(s) && !list.some(k => k.parentId === s.id && waitingForUser(k)));
   const runningKids = active.filter(isChild);
   const today = itemsToday(), live = sweeper(3);
-  const focused = roots.find(s => s.id === CV.focusSid);
-  // 窄屏或用户收起时导航只剩圆环，当前任务标题回到顶栏；展开时标题在导航里，顶栏只放全局数字。
-  const railCompact = CV.railCompact || innerWidth <= CV_RAIL_FORCE;
+  const focused = roots.find(s => s.id === CV.focusSid) || (!CV.focusSid ? roots[0] : null);
+  if (focused && !CV.focusSid) CV.focusSid = focused.id;
+  const pillTask = focused || roots[0];
+  const focusedProg = pillTask ? progress(pillTask) : { done: 0, total: 0 };
+  const focusedPct = focusedProg.total ? Math.round(focusedProg.done / focusedProg.total * 100) : 0;
+  const focusedIndex = pillTask ? roots.findIndex(s => s.id === pillTask.id) + 1 : 0;
   const overallPct = overallItems.length ? Math.round(overallDone / overallItems.length * 100) : 0;
-  const first = !root.querySelector('.scr');
+  if (CV.recallBanner && Date.now() - CV.recallBanner.at > 10000) CV.recallBanner = null;
+
   const entered = morph(root, `<div class="scr${waits.length ? ' warn' : ''}">
-    <aside class="scr-side"${railCompact ? ' data-compact' : ''}${railCompact && (CV.railPeek || CV.railClosing) ? ' data-peek' : ''}><div class="scr-side-inner">
-      <div class="scr-brand"><span class="logo">${IC.logo}</span><b>Tick</b><small>任务进度</small></div>
-    ${roots.length ? `<nav class="cv-rail"${railCompact ? ' data-compact' : ''} aria-label="任务进度导航">
-      <div class="cv-rail-h"><span>任务</span><b class="num">${roots.length}</b><button data-cv="rail" aria-label="${railCompact ? innerWidth <= CV_RAIL_FORCE ? '展开或收起任务栏' : '固定展开任务栏' : '收起任务栏'}" data-tip="${railCompact ? innerWidth <= CV_RAIL_FORCE ? '展开或收起任务栏' : '固定展开任务栏' : '收起任务栏'}（[ 和 ] 切换任务）" aria-expanded="${!railCompact || !!CV.railPeek}"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="${railCompact ? 'M8 5l5 5-5 5' : 'M12 5l-5 5 5 5'}"/></svg></button></div>
-      <div class="cv-rail-list">${roots.map(s => cvRailTask(s, focused?.id === s.id)).join('')}</div>
-    </nav>` : ''}
-    </div></aside>
     <main class="scr-main">
     <header class="scr-h">
-      ${railCompact && focused ? `<strong class="scr-title" data-tip="${esc(focused.title)}">${esc(focused.title)}</strong>` : ''}
+      <span class="scr-brand-pill"><span class="logo">${IC.logo}</span><b>Tick</b></span>
+      ${pillTask ? `<button class="cv-task-pill" data-cv="tasks-toggle" aria-expanded="${!!CV.tasksOpen}" data-tip="${esc(pillTask.title)}&#10;${tr('切换任务（快捷键 [ / ] 或 T）')}">
+        <svg class="cv-ring${waitingForUser(pillTask) ? ' wait' : pillTask.status === 'failed' ? ' bad' : ''}" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8"/><circle class="fg" cx="10" cy="10" r="8" pathLength="100" stroke-dasharray="${focusedPct} 100"/></svg>
+        <span class="cv-task-name">${esc(pillTask.title)}</span>
+        <span class="cv-task-cnt num">${focusedIndex}/${roots.length}</span>
+        ${IC.chev}
+      </button>` : ''}
       ${idle ? '' : `<div class="scr-kpis">
         <span class="scr-kpi"><b class="num" data-roll>${running.length}</b>在跑</span>
         ${runningKids.length ? `<span class="scr-kpi" data-tip="正在执行的子 agent，不重复计入主任务数"><b class="num" data-roll>${runningKids.length}</b>子 agent</span>` : ''}
@@ -5166,17 +5344,22 @@ function renderScreen() {
       <span class="grow"></span>
       ${S.conn === 'lost' ? '<span class="scr-lost">和 Tick 断开了，正在重连…</span>' : ''}
       ${cleanup.length ? `<button class="cv-ended cv-cleanup" data-cv="cleanup" aria-expanded="${!!CV.cleanup}">待清理 ${cleanup.length}</button>` : ''}
+      <button class="cv-archive-pill${CV.recallBanner ? ' has-recall' : ''}" data-cv="archive-toggle" aria-expanded="${!!CV.archivedOpen}"><i></i><span>${tr('已归档')}</span><b class="num">${archivedRoots.length}</b></button>
       <span class="scr-esc"><kbd>Esc</kbd> 退出</span>
       <span class="scr-clk"><b class="num" data-scr-clk>${scrTime()}</b><span data-scr-date>${esc(scrDate())}</span></span>
     </header>
     <div class="cv-stage">
+    ${CV.tasksOpen && roots.length ? cvPopoverTasks(roots, focused?.id || '') : ''}
+    ${CV.archivedOpen ? cvPopoverArchived(archivedRoots) : ''}
+    ${CV.recallBanner ? `<div class="cv-recall-pill" role="status"><i></i><span>${tr('自动召回：')}${esc(CV.recallBanner.title)}</span><button data-cv="recall-focus" data-owner-id="${esc(CV.recallBanner.id)}">${tr('重新聚焦')}</button><button class="ib" data-cv="recall-dismiss" aria-label="关闭">${IC.x || '×'}</button></div>` : ''}
+    ${CV.sentinelError ? `<div class="cv-sentinel-bar" role="status">${tr('状态机异常，正在同步服务端状态…')} · ${esc(CV.sentinelError)}</div>` : ''}
     ${idle ? '' : cvHudHtml()}
     ${ARCHIVE.error ? `<p class="cv-history-error" role="alert">${esc(ARCHIVE.error)}</p>` : ''}
-    ${CV.cleanup ? `<section class="cv-history" aria-label="待清理任务"><small>主任务已结束，子任务未收尾且超过 30 分钟没有进展。归档保留记录，新进度会自动恢复。</small>${cleanup.map(s => `<div class="cleanup-entry"><span class="cleanup-title" data-tip="${esc(s.title)}"><span>${esc(s.title)}</span><small>${esc(cleanupNote(s))}</small></span><button class="cleanup-archive" data-cv="archive" data-owner-id="${esc(s.id)}" ${ARCHIVE.busy.has(s.id) ? 'disabled' : ''}>${ARCHIVE.busy.has(s.id) ? '归档中…' : '归档整组'}</button></div>`).join('')}</section>` : ''}
+    ${CV.cleanup ? `<section class="cv-history" aria-label="待清理任务"><small>主任务已结束，子任务未收尾且超过 15 分钟没有进展。归档保留记录，新进度会自动恢复。</small>${cleanup.map(s => `<div class="cleanup-entry"><span class="cleanup-title" data-tip="${esc(s.title)}"><span>${esc(s.title)}</span><small>${esc(cleanupNote(s))}</small></span><button class="cleanup-archive" data-cv="archive" data-owner-id="${esc(s.id)}" ${ARCHIVE.busy.has(s.id) ? 'disabled' : ''}>${ARCHIVE.busy.has(s.id) ? '归档中…' : '归档整组'}</button></div>`).join('')}</section>` : ''}
     ${cvDetailHtml()}
     ${idle
-      ? `<div class="scr-idle" data-key="idle" data-enter="fade"><em>都安静着。agent 一开工，任务就排到这里。</em></div>`
-      : `<div class="cv-world${CV.anim ? ' anim' : ''}${CV.arranging ? ' arranging' : ''}" data-key="world" style="transform:${cvTransform()};transition-duration:${CV.anim && CV.camMs ? `${CV.camMs}ms` : ''}">${nodes.map(s => s.ownerId ? cvModuleCard(s) : cvCard(s, live)).join('')}</div>`}
+      ? `<div class="scr-idle" data-key="idle" data-enter="fade"><em>都安静着。agent 一开工，状态机就排到这里。</em></div>`
+      : `<div class="cv-world${CV.anim ? ' anim' : ''}${CV.arranging ? ' arranging' : ''}" data-key="world" style="transform:${cvTransform()};transition-duration:${CV.anim && CV.camMs ? `${CV.camMs}ms` : ''}">${nodes.map(n => n.nodeType === 'state' ? cvStateNodeCard(n) : cvCard(n.session || n, live)).join('')}</div>`}
 
     </div></main>
   </div>`);
@@ -5189,16 +5372,15 @@ function renderScreen() {
   const wasFirst = !CV.rendered;
   CV.rendered = true;
   if (!RM.matches) cards.forEach((el, k) => {
-    const module = el.classList.contains('cv-module');
-    el.animate([{ opacity: 0, transform: module ? 'translateX(12px)' : 'translateY(1.2em)' }, { opacity: 1, transform: 'none' }], { duration: module ? 220 : 420, delay: module ? 0 : Math.min(k, 16) * 40, easing: EASE_OUT, fill: 'backwards' });
+    const isState = el.classList.contains('sm-node');
+    el.animate([{ opacity: 0, transform: isState ? 'translateX(12px)' : 'translateY(1.2em)' }, { opacity: 1, transform: 'none' }], { duration: isState ? 220 : 420, delay: isState ? 0 : Math.min(k, 16) * 40, easing: EASE_OUT, fill: 'backwards' });
     if (el.classList.contains('wait')) setTimeout(() => el.isConnected && scrGlow(el.querySelector('.cv-glow')), 250);
   });
   cvNewContent(fresh, wasFirst);
-  // 跟随：会话状态或任一条目状态变了就算「正在更新」（只改标题、问题措辞或耗时不算），按更新时间排，最后一个最新。
   const changed = [];
-  // 签名跟踪源会话，不能只看当前投影：暂时折叠的子 agent 也可能先 done 再重新 doing。
   for (const s of visible().sort((a, b) => (a.updatedAt || 0) - (b.updatedAt || 0))) {
-    const sig = `${s.status}|${(s.items || []).map(it => it.status).join(',')}`;
+    const curState = s.stateMachine?.current || '';
+    const sig = `${s.status}|${curState}|${(s.items || []).map(it => it.status).join(',')}`;
     if (CV.sigs.get(s.id) !== sig && (CV.sigs.has(s.id) || !wasFirst)) changed.push(s.id);
     CV.sigs.set(s.id, sig);
   }
@@ -5235,7 +5417,7 @@ function renderSettings() {
       ${toggle('dnd', m.dnd ? '勿扰中' : '勿扰 1 小时', m.dnd)}
     </section>` : ''}
     <section class="settings-section"><h3>常规</h3>
-      ${m ? `${row('界面语言', pickHtml('s-lang', [{id:'',name:'跟随系统'},{id:'zh',name:'中文'},{id:'en',name:'English'}], m.lang || '', tr('界面语言')))}<p class="settings-note">切换语言会重启 Tick。</p>${toggle('autostart', '开机启动', m.autostart)}${toggle('trayflash', '托盘闪烁', m.trayFlash !== false)}${toggle('notificationbadge', '悬浮窗未读角标', m.notificationBadge !== false)}${toggle('marquee', '屏幕跑马灯', m.marquee)}${toggle('autoarchive', '自动归档残留任务', m.autoArchive)}<p class="settings-note">默认关闭。整组结束 30 分钟后，或主任务已结束且所有子任务 60 分钟无更新后归档；近期对话活动、等待、受阻和待续任务会保留。新进度会自动恢复。</p>` : ''}
+      ${m ? `${row('界面语言', pickHtml('s-lang', [{id:'',name:'跟随系统'},{id:'zh',name:'中文'},{id:'en',name:'English'}], m.lang || '', tr('界面语言')))}<p class="settings-note">切换语言会重启 Tick。</p>${toggle('autostart', '开机启动', m.autostart)}${toggle('trayflash', '托盘闪烁', m.trayFlash !== false)}${toggle('notificationbadge', '悬浮窗未读角标', m.notificationBadge !== false)}${toggle('marquee', '屏幕跑马灯', m.marquee)}${toggle('autoarchive', '自动归档残留任务', m.autoArchive)}<p class="settings-note">默认开启。整组结束 3 分钟后，或子任务 15 分钟无更新后自动归档；等待、受阻或新进展将自动召回上屏。</p>` : ''}
       <button class="mn-row" data-act="settings-mini">${IC.pip}<span class="grow">打开小窗</span></button>
       <button class="mn-row" data-act="settings-guide">${IC.plug}<span class="grow">接入 agent</span></button>
     </section>

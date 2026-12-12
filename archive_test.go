@@ -153,8 +153,8 @@ func TestAutoArchiveProtectsCurrentGroups(t *testing.T) {
 		{"recent ended parent transcript", func(st *Store, at int64, a map[string]int64) { a["p"] = at - time.Minute.Milliseconds() }},
 		{"recent child transcript", func(st *Store, at int64, a map[string]int64) { a["c"] = at - time.Minute.Milliseconds() }},
 		{"recent ended descendant transcript", func(st *Store, at int64, a map[string]int64) { a["g"] = at - time.Minute.Milliseconds() }},
-		{"parent ended under hour", func(st *Store, at int64, a map[string]int64) {
-			st.sessions["p"].EndedAt = at - (59 * time.Minute).Milliseconds()
+		{"parent ended under quiet delay", func(st *Store, at int64, a map[string]int64) {
+			st.sessions["p"].EndedAt = at - (14 * time.Minute).Milliseconds()
 		}},
 		{"unknown parent end", func(st *Store, at int64, a map[string]int64) { st.sessions["p"].EndedAt = 0 }},
 		{"unknown descendant end", func(st *Store, at int64, a map[string]int64) { st.sessions["g"].EndedAt = 0 }},
@@ -188,10 +188,10 @@ func TestAutoArchiveDelaysAndRetainsPriorArchive(t *testing.T) {
 		age        time.Duration
 		want       int
 	}{
-		{"ended under delay", false, 29 * time.Minute, 0},
-		{"ended at delay", false, 30 * time.Minute, 3},
-		{"unfinished under delay", true, 59 * time.Minute, 0},
-		{"unfinished at delay", true, 60 * time.Minute, 3},
+		{"ended under delay", false, 2 * time.Minute, 0},
+		{"ended at delay", false, 3 * time.Minute, 3},
+		{"unfinished under delay", true, 14 * time.Minute, 0},
+		{"unfinished at delay", true, 15 * time.Minute, 3},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			st, err := OpenStore(t.TempDir())

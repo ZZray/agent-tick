@@ -4,7 +4,7 @@ Tick 是用户本机的任务看板和通知窗口（{{BASE}}）。用户靠它�
 
 三种接入方式，按顺序选：
 
-1. **MCP**：服务地址 `{{BASE}}/mcp`。工具名是 `tick_start`、`tick_rename`、`tick_item`、`tick_plan`、`tick_notify`、`tick_pause`、`tick_finish`、`tick_show`，用法见各工具说明。
+1. **MCP**：服务地址 `{{BASE}}/mcp`。工具名是 `tick_start`、`tick_rename`、`tick_item`、`tick_plan`、`tick_transition`、`tick_notify`、`tick_pause`、`tick_finish`、`tick_list`、`tick_show`，用法见各工具说明。
 2. **命令行**：只能跑 shell 时用 `tick.exe`（见下文“命令行”）。PowerShell 5.1 下也不会出现中文乱码。
 3. **HTTP**：见文末接口表。
 
@@ -13,6 +13,10 @@ Tick 是用户本机的任务看板和通知窗口（{{BASE}}）。用户靠它�
 任务需要 2 步以上，或预计超过 5 分钟，就登记。一问一答和单点小改不用登记。
 
 ## 会话关联
+
+重连或接手时先调 `tick_list`。它只列当前 agent 名下未结束的主任务和子任务，默认包括已归档的待续任务。可传 `conversation_id`、`workspace`、`include_archived`、`offset` 和 `limit`。每页默认 20 条，最多 100 条。先按对话核对 `session_id`，再调 `tick_show`。只读不会接管任务，也不会重新计时。确认已经继续执行后，用原 `session_id` 和 `item_id` 报告 `tick_item status=doing`。
+
+stdio 工具退出或明确断开时，Tick 暂停该连接仍在执行或规划的任务。开启自动归档时也会收起这些任务。等你、受阻、待续、终态和其他连接已接管的任务保持原状。HTTP 客户端退出前发送带 `Mcp-Session-Id` 的 `DELETE /mcp`，以便立即释放归属。长期空闲的客户端可以发 `ping` 保持会话，心跳不算进度。
 
 - 一个对话对应一个 Tick 会话。开工前调一次 `tick_start`；能拿到对话 ID 就填 `conversation_id`。
 - 记住返回的 `session_id`，本对话后续调用都带上它。在给用户的第一条进度回复里写一次，上下文被压缩后还能从对话里找回。
@@ -27,10 +31,10 @@ Tick 是用户本机的任务看板和通知窗口（{{BASE}}）。用户靠它�
 - 先列清单再动手。一般 3 到 12 条，按执行顺序排。
 - 每条写一个能检查的结果，动作加对象，必要时带完成标准。例如“重连成功后补发一次会话刷新（含单测）”，不写“分析一下”。
 - 验证单独成条（编译、测试、自测）。
-- 多个流程或职责必须使用 `# 模块名` 或 `# 父流程 / 子流程` 分段，让无限画布能显示“大模块 → 子模块 → 当前步骤”。按实际工作单元划分，通常一至三层足够，简单短任务可不分组，不要每条步骤创建一个模块。大屏跟随 doing 显示当前路径，不需要为模块另建会话；模块名简短稳定，步骤写清对象、动作和可检查的结果。
-- 业务模块不是子 Agent：真实独立委派才建子会话，不为展示层级或绕过条目上限造子会话。模块从条目派生汇总，不再追加“模块汇总任务”。API 以方法为验收单位，复测沿用同一条目，多次 Run 的证据入口放 evidence，不增加方法总数。
-- 例如 `# 首轮验证 / 数据处理 / 二维处理` 下登记“调用二维傅里叶变换，核对输出矩阵尺寸”，开始执行时将该条标 doing。开工前列出已知模块范围，未来项保持 todo，已完成项及时收尾，模块与总进度从条目汇总。追加任务时带上模块标题，重发时保留仍适用的分组和步骤文字；标题行不占条目序号，不标 doing/done。
-- 计划变了就改清单：`tick_plan` 重发完整清单（已有条目文字不变，状态和耗时会保留），或用 append 追加。清单要和实际在做的事一致。
+- 普通清单由 Tick 根据条目或分组推导状态。分支和重试可在 `tick_start` 或 `tick_plan mode=replace` 传 `state_machine`，含 `initial`、`states`、`transitions`，在条目上用 `stateId` 绑定。REST 对应字段为 `stateMachine`。每个节点都要从起点可达并且能到达某个终态。同一出发点的事件名必须唯一。
+- 用 `tick_transition` 沿声明的边迁移。进入 `waiting`、`blocked`、`terminal` 或 `error` 会同步更新会话和计时。新开工的绑定条目能沿唯一直接边自动推进，无需再发同一个事件。存在多条候选边时先指定 `event`。普通清单只更新条目即可。
+- 业务模块不是子 Agent：真实独立委派才建子会话，不为展示层级或绕过条目上限造子会话。API 以方法为验收单位，复测沿用同一条目，多次 Run 的证据入口放 evidence。
+- 计划变了就改清单：`tick_plan` 重发完整清单与状态机（已有条目文字不变，状态和耗时会保留），或用 append 追加。清单要和实际在做的事一致。
 
 ## 执行与勾选
 
@@ -57,7 +61,7 @@ Tick 是用户本机的任务看板和通知窗口（{{BASE}}）。用户靠它�
 
 你派出子 agent 时，把你的 session_id 交给它，让它登记时挂到你的会话下：MCP 用 `parent_session_id`，命令行用 `--parent`。这样用户会在你的会话下面看到它的进度，不会和别的会话混在一起。只支持一层：子 agent 不能再挂孙任务，它自己再派出去的 agent 也挂到你的会话下。
 
-主 agent 收尾前，核对本次已经返回的子 agent 已 `tick_finish`，取消的工作说明原因；仍在执行的保留真实状态。归档由用户管理历史，不替代 Agent 结束自己的会话，也不能把未验证的工作标成成功。
+主 agent 收尾前，核对本次已经返回的子 agent 已 `tick_finish`，取消的工作说明原因；仍在执行的保留真实状态。大屏会在整组结束 3 分钟或子任务静默 15 分钟后短周期自动归档移出画布（不占用侧栏）；后续 Agent 再报进度、`tick_transition` 或发通知会自动触发服务端召回与回调事件。归档不替代 Agent 结束自己的会话，也不能把未验证的工作标成成功。
 
 ## 命令行
 
@@ -66,6 +70,7 @@ Tick 是用户本机的任务看板和通知窗口（{{BASE}}）。用户靠它�
 ```text
 tick start "标题" "第1步" "第2步" --agent <名称> [--ext <对话ID>] [--parent <主会话ID>] [--link <URL>] [--goal <完成标准>]
 tick doing|done|skip|todo <会话> <序号> [--note "结果或原因"]
+tick transition <会话> <事件> [--to <状态ID>] [--note "原因"]
 tick plan <会话> "条目"...        重发完整清单（文字相同的条目保留状态）
 tick add <会话> "条目"...         追加
 tick rename <会话> "稳定主题 · 当前目标"     更新标题，保留旧名供搜索
@@ -92,23 +97,28 @@ JSON，UTF-8，只接受本机访问。写请求要带 `Content-Type: applicatio
 
 | 方法 | 路径 | 请求体 |
 |---|---|---|
-| POST | `/api/sessions` | `{agent, title, externalId?, parentId?, link?, goal?, workspace?, items?}`；items 是字符串或 `{text, group?, status?, note?, result?, evidence?}` 对象数组。同 agent + externalId 返回原会话；parentId 挂到主会话下 |
-| PATCH | `/api/sessions/:id` | `{status?, note?, summary?, title?, goal?, workspace?, link?, archived?}`；改名时旧标题存入只读 `titleHistory`。status 取 planning / running / waiting / blocked / paused / done / failed / cancelled。waiting 的 note 是具体用户问题；blocked 的 note 是依赖、影响与恢复条件；paused 表示待续，均不冒充完成 |
-| POST | `/api/sessions/:id/archive` | 用户整组归档/恢复：`{archived: true|false}`，包含全部后代；返回 `{sessions, changedIds}`，不改变完成状态。Agent 应正常 finish 自己的任务，不能用归档代替收尾 |
-| PUT | `/api/sessions/:id/items` | `{items}`，重发完整清单；条目为字符串或 `{id?, text, group?, status?, note?, result?, evidence?}`。现有 id 可改名/移组并保留历史，未知/重复 id 拒绝；新增条目省略 id |
-| POST | `/api/sessions/:id/items` | `{items}` 或 `{text}`，追加；会话已结束时会重新打开 |
-| PATCH | `/api/sessions/:id/items/:n` | `{status?, note?, text?, result?, evidence?}`；`:n` 是序号或稳定条目 ID；status 取 todo / doing / done / skipped / blocked，result 取 passed / failed / unknown / unverified。只改结果不会恢复执行或计时；resultHistory 只读保存显式结果记录，不等同完整 Run 台账 |
+| POST | `/api/sessions` | `{agent, title, externalId?, parentId?, link?, goal?, workspace?, items?, stateMachine?}`；items 为字符串或 `{text, group?, stateId?, status?, note?, result?, evidence?}`。同 agent + externalId 返回原会话；parentId 挂到主会话下 |
+| PATCH | `/api/sessions/:id` | `{status?, note?, summary?, title?, goal?, workspace?, link?, archived?}`；改名时旧标题存入只读 `titleHistory`。status 取 planning / running / waiting / blocked / paused / done / failed / cancelled |
+| POST | `/api/sessions/:id/transition` | `{event, to?, note?, itemId?, trigger?}`；校验并通过状态机触发显式迁移，推送 SSE 与回调 |
+| POST | `/api/sessions/:id/archive` | 整组归档/召回：`{archived: true|false}`，包含全部后代；返回 `{sessions, changedIds}` |
+| PUT | `/api/sessions/:id/items` | `{items, stateMachine?}`，重发完整清单与状态机契约 |
+| POST | `/api/sessions/:id/items` | `{items}` 或 `{text}`，追加；会话已结束或已归档时会重新打开并召回 |
+| PATCH | `/api/sessions/:id/items/:n` | `{status?, note?, text?, result?, evidence?, stateId?}`；`:n` 是序号或稳定条目 ID |
 | POST | `/api/sessions/:id/log` | `{text}`，记一条动态（不通知） |
-| POST | `/api/notices` | `{sessionId, kind?, text}`，或不挂会话时 `{agent, title?, kind?, text}`；kind 取 info / success / warning（等你、受阻、做完由状态变化自动生成） |
+| POST | `/api/notices` | `{sessionId, kind?, text}`，或不挂会话时 `{agent, title?, kind?, text}` |
 | POST | `/api/notices/read` | `{ids: string[]}`、`{sessionId}` 或 `{all: true}`，标为已读 |
-| GET | `/api/sessions/:id`、`/api/sessions[?archived=1]`、`/api/notices` | 查看 |
-| GET | `/api/health`、`/api/stream`（SSE 推送 session / sessions / notice 事件） | 状态与实时推送；sessions 是批量会话快照数组 |
+| GET/PUT | `/api/archive/policy` | 查询或更新短周期自动归档策略（`enabled`、`endedDelayMs`、`quietDelayMs`） |
+| GET/POST/DELETE | `/api/callbacks`、`/api/callbacks/:id` | 查询、注册、注销状态流转/归档/召回出向 Webhook 回调 |
+| GET | `/api/sessions/:id`、`/api/sessions[?archived=1]`、`/api/notices`、`/api/diagnostics` | 查看会话、通知与运行期形式化不变量自检快照 |
+| GET | `/api/health`、`/api/stream`（SSE 推送 session / sessions / recall / notice 事件） | 状态与实时推送；`recall` 表示自动归档会话被新进展召回 |
 
 `paused` 暂停正在执行的步骤计时，会话总历时仍按墙钟计算。`resultHistory` 为只读结果记录数组，每项包含 `{at, result, evidence?, note?}`：只有显式上报 result 且 `(result, evidence, note)` 与最后记录不同才追加，相同重放不重复记录；只改备注或证据不追加。历史不静默截断。该字段不统计调用次数，也不代替完整 Run 台账。
 
 ## Agent 遗漏提醒
 
-MCP 的成功工具调用会在返回文本里提示本次会话可能遗漏的条目：仍标 doing 且至少 30 分钟没有单项更新，或成功收尾时还有未结束条目。每次最多列三条及其余数量，同一条问题 30 分钟内不重复提醒。waiting、blocked、paused 会话不按运行超时催促；没有可靠时间的旧条目不推断超时。
+任务仍在执行或规划时，某条 `doing` 已有 30 分钟没更新，或没有执行中和受阻步骤且任务已静默 30 分钟，Tick 会主动提醒持有该任务的 MCP 连接。提醒给出 `session_id`、条目编号和 ID（如有）、静默时间以及处理方法。同一连接可能服务多个对话，先用 `tick_show` 核对归属和实际执行证据。还在做就及时更新 `tick_item`，完成后调用 `tick_finish`，中途停下用 `tick_pause`。没有可靠时间的旧步骤、等你、受阻、待续、归档及已结束的会话不按超时催促。
+
+stdio 直接接收 `notifications/message`。HTTP 客户端可向 `/mcp` 发送带 `Mcp-Session-Id` 和 `Accept: text/event-stream` 的 GET 请求。提醒的级别是 `warning`，来源是 `tick.progress`。客户端可能只记录日志，所以未处理的提醒还会在下一次成功调用中附带一次。相同问题在 30 分钟内各渠道最多提示一次，工具结果已提示时也会抑制推送。每个任务最多展开三条及其余数量。成功收尾时仍有未结束项会单独提示核对。
 
 条目的只读 `updatedAt` 由服务端维护。显式确认 `status=doing` 表示仍在实际执行；修改本条状态、文字、模块、备注或结果会更新该时间。同值元数据、重发相同计划、修改其他条目或会话标题不延后该条提醒。旧数据可用 startedAt 判断已开始的执行时间。
 

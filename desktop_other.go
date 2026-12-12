@@ -16,7 +16,6 @@ func showExisting(port int) error {
 	fmt.Printf("Tick 已在运行：http://127.0.0.1:%d\n", port)
 	return nil
 }
-func hideConsole(*exec.Cmd)                             {}
-func execCommand(name string, args ...string) *exec.Cmd { return exec.Command(name, args...) }
-func attachConsole()                                    {}
-func fatal(msg string)                                  { fmt.Fprintln(os.Stderr, msg); os.Exit(1) }
+func hideConsole(*exec.Cmd) {}
+func attachConsole()        {}
+func fatal(msg string)      { fmt.Fprintln(os.Stderr, msg); os.Exit(1) }
