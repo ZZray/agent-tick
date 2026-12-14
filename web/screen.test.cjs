@@ -1070,6 +1070,56 @@ function cameraScreen() {
   };
 }
 
+test('monitor, progress and route belong to the selected task on the first frame', () => {
+  const tasks = ['A','B'].map(id=>({id,title:'Project '+id,status:'running',updatedAt:NOW,
+    items:['doing','todo'].map((status,i)=>({id:'i'+i,text:id+' work '+i,status}))}));
+  const ctx=screen(tasks);
+  ctx.run("CV.focusSid='A'; CV.focusOwner='A:sm:st1'");
+  ctx.renderScreen();
+  const monitor=()=>ctx.markup.split('class="sm-focus monitor')[1].split('</div></div>')[0];
+  assert.match(monitor(),/A work 0/);
+  ctx.run("CV.focusSid='B'; cvRequestFocus()");
+  ctx.renderScreen();
+  assert.match(monitor(),/B work 0/);
+  assert.doesNotMatch(monitor(),/A work 0/);
+  ctx.cvOpenDetails('A:sm:st1');
+  ctx.renderScreen();
+  assert.match(monitor(),/B work 0/);
+  ctx.run("CV.detail=null;CV.focusOwner='B:sm:st1'");
+  tasks[1].items[0].status='done';
+  tasks[1].items[1].status='doing';
+  ctx.renderScreen();
+  assert.match(monitor(),/B work 1/);
+  assert.match(ctx.markup,/cv-task-cnt num">1\/2</);
+  assert.match(monitor(),/第 2 步/);
+  tasks[1].items[1].status='done';
+  tasks[1].status='done';
+  ctx.renderScreen();
+  assert.match(ctx.markup,/cv-task-name">Project B</);
+  assert.match(ctx.markup,/cv-task-cnt num">2\/2</);
+  assert.doesNotMatch(ctx.markup,/class="sm-focus monitor[^]*?当前动作/);
+});
+
+test('recall cancels the previous root and tracks nested child transitions without a second event', () => {
+  const tasks = ['old','project','sub','leaf'].map((id,i)=>({id,title:id,status:'running',updatedAt:NOW,
+    parentId:i>1 ? ['project','sub'][i-2] : '',items:['doing','todo'].map((status,k)=>({id:'i'+k,text:id+' step '+k,status}))}));
+  const ctx=screen(tasks);
+  ctx.renderScreen();
+  ctx.run("CV.focusOwner=CV.autoTarget='old:sm:st1';CV.followQueued='old';CV.pendingWait={id:'old'}");
+  ctx.cvFocusRecall(tasks[3]);
+  assert.equal(ctx.run('CV.focusSid'),'project');
+  assert.equal(ctx.run('CV.autoTarget || CV.followQueued || CV.pendingWait'),null);
+  ctx.renderScreen();
+  const monitor=()=>ctx.markup.split('class="sm-focus monitor')[1].split('</div></div>')[0];
+  assert.match(monitor(),/leaf step 0/);
+  ctx.run("CV.focusOwner='leaf:sm:st1'");
+  tasks[3].items[0].status='done';
+  tasks[3].items[1].status='doing';
+  ctx.renderScreen();
+  assert.match(monitor(),/leaf step 1/);
+  assert.equal(ctx.run('CV.focusOwner'),'leaf:sm:st2');
+});
+
 test('automatic current-session focus holds the viewport when its selected root ends', () => {
   const { ctx, timers, fire } = cameraScreen();
   ctx.renderScreen();

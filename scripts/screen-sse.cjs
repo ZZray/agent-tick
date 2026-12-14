@@ -159,9 +159,28 @@ async function run() {
     await page.locator('.cv-task-name').filter({hasText:'Tick · 大屏任务联动'}).waitFor();
     await page.keyboard.press('[');
     await page.locator('.cv-task-name').filter({hasText:'优化 Tick 悬浮窗'}).waitFor();
-    await post(path + '/archive',{archived:true});
+    // Keep a different project active while MCP wakes the archived session.
+    const mini = await browser.newPage({ viewport: {width: 360, height: 720} });
+    mini.setDefaultTimeout(5000);
+    await mini.goto(base + '/?view=float');
+    const progress = mini.locator('.s[data-sid="'+session_id+'"] .s-prog');
+    await progress.filter({hasText:'3/4'}).waitFor({state:'attached'});
+    await post('/api/sessions/'+session_id+'/archive',{archived:true});
+    await progress.waitFor({state:'detached'});
+    await call('tick_item',{session_id,n:4,status:'doing',note:'恢复核验'});
+    await progress.filter({hasText:'3/4'}).waitFor({state:'attached'});
+    await page.locator('.cv-task-name').filter({hasText:'Tick · 大屏任务联动'}).waitFor();
+    await page.locator('.monitor').getByText('核对安装版本',{exact:true}).waitFor();
+    assert.equal(await page.locator('.cv-task-cnt').innerText(),'3/4');
+    assert.match(await page.locator('.monitor').innerText(),/第 4 步/);
     await call('tick_item',{session_id,n:4,status:'done'});
+    await progress.filter({hasText:'4/4'}).waitFor({state:'attached'});
+    await page.locator('.cv-task-cnt').filter({hasText:'4/4'}).waitFor();
     await call('tick_finish',{session_id,summary:'Verified'});
+    await page.locator('.cv-task-pill').filter({hasText:'完成'}).waitFor();
+    assert.equal(await page.locator('.monitor').count(),0);
+    await mini.close();
+    await post(path + '/archive',{archived:true});
     await page.locator('.sm-node').first().waitFor({state:'detached'});
     console.log('MCP live 100 items, update, append, replace, finish OK');
     const samples = [

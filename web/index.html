@@ -2273,9 +2273,7 @@ async function connect() {
       ingest(payload.session);
       if (SCREEN) {
         CV.recallBanner = { id: payload.session.id, title: payload.session.title, reason: payload.reason || 'progress', at: Date.now() };
-        CV.focusSid = payload.session.parentId && !S.sessions.get(payload.session.parentId)?.archived ? payload.session.parentId : payload.session.id;
-        CV.overview = false;
-        cvRequestFocus?.();
+        cvFocusRecall(payload.session);
       }
       scheduleData();
     }
@@ -4490,7 +4488,11 @@ function cvCards() {
   const parents = all.filter(s => isEnded(s) && branchActive(s)).map(s => ({ ...s, canvasContext: true }));
   const ordered = [...waits, ...active, ...stale, ...parents];
   const roots = ordered.filter(s => !isChild(s));
-  if (!CV.focusSid || !S.sessions.has(CV.focusSid) || CV.followScope === 'global' && !roots.some(s => s.id === CV.focusSid)) CV.focusSid = roots.find(s => s.status === 'running' && (s.items || []).some(it => it.status === 'doing'))?.id || roots[0]?.id || '';
+  const selected = S.sessions.get(CV.focusSid);
+  const holdEnded = CV.rendered && CV.followScope === 'current' && selected && isEnded(selected) && !selected.archived;
+  if (!holdEnded && !roots.some(s => s.id === CV.focusSid)) {
+    CV.focusSid = roots.find(s => s.status === 'running' && !isDormant(s) && (s.items || []).some(it => it.status === 'doing'))?.id || roots[0]?.id || '';
+  }
   const kept = new Set(roots.map(s => s.id));
   const visit = owner => {
     const children = ordered.filter(s => s.parentId === owner.id).sort((a, b) => a.createdAt - b.createdAt);
@@ -4691,13 +4693,23 @@ function cvCloseMore() {
   document.querySelector('[data-cv="more"]')?.setAttribute('aria-expanded', 'false');
   cvHudLayout(); cvMapUpdate(); schedule();
 }
+function cvFocusRecall(session) {
+  // 召回先于新图到达，用会话树定位根，不能沿用上一次跟随的状态节点。
+  const root = cvRootId(session, S.sessions);
+  CV.focusSid = root;
+  CV.forcedSession = CV.focusOwner = session.id === root ? '' : session.id;
+  CV.pendingWait = null; CV.followQueued = ''; CV.latestWaitSince = -1;
+  CV.pendingReveal.clear(); CV.overview = false;
+  cvRequestFocus();
+}
 function cvFocusRoot(id, anim = true) {
   if (!CV.nodes.has(id)) return;
   CV.detail = null;
   CV.tasksOpen = false;
   clearTimeout(CV.revealT); CV.revealT = 0; CV.pendingReveal.clear(); CV.needsFocus = false; CV.needsArrange = false;
   CV.autoTarget = ''; CV.followQueued = ''; CV.pendingWait = null; CV.latestWaitSince = -1;
-  CV.focusSid = id; CV.focusOwner = ''; CV.overview = false;
+  CV.focusSid = cvRootId(CV.nodes.get(id)); CV.focusOwner = id === CV.focusSid ? '' : id; CV.overview = false;
+  CV.forcedSession = CV.focusOwner;
   CV.focusTopology = JSON.stringify([...CV.nodes.values()].filter(n => cvRootId(n) === id).map(n => [n.id, n.parentId || '', !n.ownerId && isWaiting(n), !!n.canvasContext]).sort((a, b) => a[0].localeCompare(b[0])));
   cvFitView(anim); schedule();
 }
@@ -4810,8 +4822,7 @@ function cvRevealPending() {
     }
     if (Date.now() < CV.autoDue) { CV.revealT = setTimeout(cvRevealPending, CV.autoDue - Date.now()); return; }
     const nextRoot = cvRootId(CV.nodes.get(target));
-    if (nextRoot !== CV.focusSid) { CV.followAt = Date.now(); CV.focusSid = nextRoot; schedule(); }
-    CV.focusOwner = target === nextRoot ? '' : target;
+    cvSetFollowTarget(nextRoot, target);
     CV.autoTarget = '';
   }
   if (CV.needsArrange) cvArrange();
@@ -4901,6 +4912,13 @@ function cvExecutionLeaf(id) {
   const leaves = candidates.filter(node => !candidates.some(other => other !== node && below(other, node.id)));
   return leaves.find(node => node.id === CV.focusOwner || node.id === CV.autoLastLeaf)?.id || leaves.sort((a,b) => (b.updatedAt || 0) - (a.updatedAt || 0))[0]?.id || '';
 }
+function cvSetFollowTarget(root, leaf) {
+  const owner = leaf === root ? '' : leaf;
+  if (root === CV.focusSid && owner === CV.focusOwner) return;
+  if (root !== CV.focusSid) CV.followAt = Date.now();
+  CV.focusSid = root; CV.focusOwner = owner;
+  schedule();
+}
 function cvFollowGo(changed, force = false) {
   if (!cvFollowing() || CV.overview) return;
   if (CV.followQueued && (!CV.nodes.has(CV.followQueued) || !cvFollowAllowed(CV.followQueued))) CV.followQueued = '';
@@ -4946,8 +4964,8 @@ function cvFollowGo(changed, force = false) {
     CV.pendingWait = { id: wait.id, key: waitKey(wait), leaf };
     CV.latestWaitSince = Math.max(CV.latestWaitSince, wait.waitSince || 0);
   } else CV.pendingWait = null;
-  if (root !== CV.focusSid) { CV.followAt = Date.now(); schedule(); } // 换了主任务：导航的选中项要跟着重画
-  CV.focusSid = root; CV.focusOwner = leaf === root ? '' : leaf; CV.overview = false;
+  cvSetFollowTarget(root, leaf);
+  CV.overview = false;
   CV.ping = leaf;
   CV.needsFocus = true;
   clearTimeout(CV.revealT); CV.revealT = 0;
@@ -5239,8 +5257,7 @@ function cvResultSummary(items) {
 }
 function cvOpenDetails(id, children = false) {
   CV.detail = { id, children }; CV.detailFilter = 'all'; // 详情打开期间跟随自动暂停（cvFollowing 看 CV.detail），不再改用户的开关
-  const node = CV.nodes.get(id) || S.sessions.get(id);
-  CV.focusOwner = node?.ownerId || node?.id || '';
+  // 查看其他节点的详情只暂停跟随，不改变实时监控的归属。
   cvSave(); schedule();
 }
 function cvDetailHtml() {
@@ -5586,9 +5603,10 @@ function startScreen() {
       const sid = b.dataset.ownerId;
       archiveTree(sid, false).then(() => {
         CV.archivedOpen = false;
-        CV.focusSid = sid; CV.overview = false;
+        const session = S.sessions.get(sid);
+        if (session) cvFocusRecall(session);
         CV.recallBanner = { id: sid, title: S.sessions.get(sid)?.title || sid, reason: 'manual', at: Date.now() };
-        cvRequestFocus(); schedule();
+        schedule();
       }).catch(() => {});
     }
     else if (b.dataset.cv === 'recall-focus') {
@@ -5738,7 +5756,7 @@ function cvMonitor(node, exits) {
   const nextText = next?.text || exits.join('  /  ');
   const stamp = task.updatedAt ? new Date(task.updatedAt).toTimeString().slice(0,8) : '—';
   return `<div class="sm-focus monitor${offline || quiet || waiting ? ' attention' : ''}" aria-live="polite">
-    <div><small>${esc(tr(label))}${step ? '　' + step + ' / ' + task.items.length : ''}</small><b title="${esc(node.title)}">${esc(node.title)}</b></div>
+    <div><small>${esc(tr(label))}${step ? '　第 ' + step + ' 步' : ''}</small><b title="${esc(node.title)}">${esc(node.title)}</b></div>
     <div><small>${tr(waiting ? '等待处理' : offline || quiet ? '上次进展' : '当前动作')}</small><strong title="${esc(action)}">${esc(action)}</strong></div>
     <div><small>${tr(next ? '下一步' : exits.length > 1 ? '可转向' : '下一状态')}</small><strong title="${esc(nextText)}">${esc(nextText || tr('无后续状态'))}</strong></div>
     <div><small>最后更新</small><time class="num">${stamp}</time></div>
@@ -5923,6 +5941,9 @@ function renderScreen() {
     if (CV.detail?.id === id) CV.detail = null;
   }
   CV.nodes = nextNodes;
+  const owner = nextNodes.get(CV.focusOwner);
+  if (!owner || cvRootId(owner, nextNodes) !== CV.focusSid) CV.focusOwner = '';
+  else if (owner.ownerId && !owner.isCurrent) CV.focusOwner = cvLeafOf(owner.ownerId);
 
   const cleanup = cleanupRoots();
   const roots = visible().filter(s => !isChild(s) && (!isEnded(s) || branchActive(s)));
@@ -5937,19 +5958,18 @@ function renderScreen() {
   const today = itemsToday(), live = sweeper(3);
   const focused = roots.find(s => s.id === CV.focusSid) || (!CV.focusSid ? roots[0] : null);
   if (focused && !CV.focusSid) CV.focusSid = focused.id;
-  const pillTask = focused || roots[0];
+  const pillTask = focused || S.sessions.get(CV.focusSid);
   const useJourney = pillTask && !CV.detail && !CV.overview && CV.journeyChoice?.sid === pillTask.id && CV.journeyChoice.open;
   const journey = CV.read ? CV.read.task : useJourney ? pillTask : null;
   CV.inJourney = !!(journey || CV.read);
   const canFold = list.length === 1 && nodes.length > 6 && nodes[0]?.stateMachine?.source === 'derived' && CV.direction === 'horizontal';
   CV.fold = canFold && CV.overview ? cvFoldColumns(nodes.length,innerWidth,innerHeight) : 0;
   CV.expandedPlan = !CV.inJourney && !CV.overview && nodes.some(n => n.isCurrent && n.items?.length);
-  const focusedProg = pillTask ? progress(pillTask) : { done: 0, total: 0 };
+  const focusedProg = pillTask ? pillTask.archiveProgress || progress(pillTask) : { done: 0, total: 0 };
   const focusedPct = focusedProg.total ? Math.round(focusedProg.done / focusedProg.total * 100) : 0;
   const activeState = !CV.overview && (nodes.find(n => n.isCurrent && (n.id === CV.focusOwner || n.ownerId === CV.focusOwner)) ||
     nodes.find(n => n.isCurrent && n.ownerId === pillTask?.id));
   const exits = activeState ? [...new Set(graph.edges.filter(e => e.kind !== 'history' && e.fromId === activeState.id).map(e => nextNodes.get(e.toId)?.title).filter(Boolean))] : [];
-  const focusedIndex = pillTask ? roots.findIndex(s => s.id === pillTask.id) + 1 : 0;
   const overallPct = overallItems.length ? Math.round(overallDone / overallItems.length * 100) : 0;
   if (CV.recallBanner && Date.now() - CV.recallBanner.at > 10000) CV.recallBanner = null;
 
@@ -5964,7 +5984,8 @@ function renderScreen() {
       ${pillTask && !CV.read ? `<button class="cv-task-pill" data-cv="tasks-toggle" aria-expanded="${!!CV.tasksOpen}" data-tip="${esc(pillTask.title)}&#10;${tr('切换任务（快捷键 [ / ] 或 T）')}">
         <svg class="cv-ring${waitingForUser(pillTask) ? ' wait' : pillTask.status === 'failed' ? ' bad' : ''}" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8"/><circle class="fg" cx="10" cy="10" r="8" pathLength="100" stroke-dasharray="${focusedPct} 100"/></svg>
         <span class="cv-task-name">${esc(pillTask.title)}</span>
-        <span class="cv-task-cnt num">${focusedIndex}/${roots.length}</span>
+        <span class="cv-task-cnt num">${focusedProg.done}/${focusedProg.total}</span>
+        ${isEnded(pillTask) ? esc(STATUS[pillTask.status]) : ''}
         ${IC.chev}
       </button>` : ''}
       ${idle || CV.read ? '' : `<div class="scr-kpis">
